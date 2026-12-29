@@ -9,6 +9,7 @@
 #include "config_store.hpp"
 #include "esp_err.h"
 #include "esp_http_server.h"
+#include "tailscale_manager.hpp"
 #include "wifi_manager.hpp"
 #include "wifi_store.hpp"
 
@@ -20,6 +21,11 @@ struct DeviceStatus {
     std::string wifi_ssid;
     std::string wifi_detail;
     bool wifi_upstream = false;
+    bool ts_enabled = false;
+    bool ts_connected = false;
+    std::string ts_state;
+    std::string ts_vpn_ip;
+    std::string ts_auth_url;
     bool gemini_connected = false;
     bool loopback_mode = false;
     std::string active_character_id;
@@ -61,6 +67,10 @@ public:
     using WifiReconnector = std::function<void()>;
     using WifiScanner = std::function<std::vector<ScannedAp>()>;
     using WifiStatusGetter = std::function<WifiStatusInfo()>;
+    using TailscaleStatusGetter = std::function<TailscaleStatus()>;
+    using TailscaleConfigSetter = std::function<esp_err_t(bool enabled, const std::string& hostname,
+                                                          const std::string& auth_key, bool clear_key)>;
+    using TailscaleResetter = std::function<void()>;
 
     struct Callbacks {
         StatusProvider get_status;
@@ -81,6 +91,9 @@ public:
         WifiReconnector reconnect_wifi;
         WifiScanner scan_wifi;
         WifiStatusGetter get_wifi_status;
+        TailscaleStatusGetter get_tailscale_status;
+        TailscaleConfigSetter set_tailscale_config;
+        TailscaleResetter reset_tailscale;
     };
 
     WebServer() = default;
@@ -117,6 +130,9 @@ private:
     static esp_err_t handle_delete_wifi(httpd_req_t* req);
     static esp_err_t handle_reconnect_wifi(httpd_req_t* req);
     static esp_err_t handle_scan_wifi(httpd_req_t* req);
+    static esp_err_t handle_get_tailscale(httpd_req_t* req);
+    static esp_err_t handle_post_tailscale(httpd_req_t* req);
+    static esp_err_t handle_reset_tailscale(httpd_req_t* req);
 
     httpd_handle_t server_ = nullptr;
     Callbacks cb_{};

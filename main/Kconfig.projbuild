@@ -105,4 +105,25 @@ menu "NYE Oracle Configuration"
             For two equal 100 kOhm resistors, this is 2000 (2.000x).
             Adjust slightly if needed to match a multimeter reading.
 
+    config ORACLE_TAILSCALE_ENABLE
+        bool "Enable Tailscale (MicroLink) by default"
+        default n
+        help
+            Join your Tailscale tailnet automatically when upstream WiFi connects.
+            Can also be toggled and configured live from the /wifi Web UI page.
+
+    config ORACLE_TAILSCALE_HOSTNAME
+        string "Tailscale device hostname"
+        default "nye-oracle"
+        help
+            Device hostname shown in your Tailscale admin console.
+
+    config ORACLE_TAILSCALE_AUTH_KEY
+        string "Tailscale auth key (optional)"
+        default ""
+        help
+            Optional reusable auth key (tskey-auth-...) from Tailscale admin console.
+            If left empty when Tailscale is enabled, the device displays a one-click
+            Tailscale login URL in the Web UI and serial log.
+
 endmenu

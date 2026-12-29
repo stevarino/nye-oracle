@@ -58,6 +58,13 @@ esp_err_t ConfigStore::init() {
     loaded.mic_gain_shift = CONFIG_ORACLE_MIC_GAIN_SHIFT;
     loaded.speaker_volume_pct = CONFIG_ORACLE_SPEAKER_VOLUME_PCT;
     loaded.loopback_only = false;
+#if CONFIG_ORACLE_TAILSCALE_ENABLE
+    loaded.tailscale_enabled = true;
+#else
+    loaded.tailscale_enabled = (std::string(CONFIG_ORACLE_TAILSCALE_AUTH_KEY).size() > 0);
+#endif
+    loaded.tailscale_hostname = CONFIG_ORACLE_TAILSCALE_HOSTNAME;
+    loaded.tailscale_auth_key = CONFIG_ORACLE_TAILSCALE_AUTH_KEY;
 
     // Overlay any user-saved values from NVS
     nvs_handle_t handle = 0;
@@ -66,6 +73,8 @@ esp_err_t ConfigStore::init() {
         read_nvs_string(handle, "model", loaded.model);
         read_nvs_string(handle, "voice", loaded.voice);
         read_nvs_string(handle, "prompt", loaded.system_prompt);
+        read_nvs_string(handle, "ts_host", loaded.tailscale_hostname);
+        read_nvs_string(handle, "ts_key", loaded.tailscale_auth_key);
 
         int32_t val = 0;
         if (nvs_get_i32(handle, "mic_shift", &val) == ESP_OK) {
@@ -77,6 +86,10 @@ esp_err_t ConfigStore::init() {
         uint8_t lb = 0;
         if (nvs_get_u8(handle, "loopback", &lb) == ESP_OK) {
             loaded.loopback_only = (lb != 0);
+        }
+        uint8_t ts_en = 0;
+        if (nvs_get_u8(handle, "ts_en", &ts_en) == ESP_OK) {
+            loaded.tailscale_enabled = (ts_en != 0);
         }
         nvs_close(handle);
     }
@@ -105,7 +118,9 @@ OracleConfig ConfigStore::get() const {
     return copy;
 }
 
-esp_err_t ConfigStore::update(const OracleConfig& next, bool keep_existing_key_if_empty) {
+esp_err_t ConfigStore::update(const OracleConfig& next,
+                              bool keep_existing_key_if_empty,
+                              bool clear_tailscale_key) {
     OracleConfig merged = next;
     merged.mic_gain_shift = std::clamp(merged.mic_gain_shift, 8, 16);
     merged.speaker_volume_pct = std::clamp(merged.speaker_volume_pct, 0, 100);
@@ -114,11 +129,19 @@ esp_err_t ConfigStore::update(const OracleConfig& next, bool keep_existing_key_i
         if (keep_existing_key_if_empty && merged.api_key.empty()) {
             merged.api_key = cfg_.api_key;
         }
+        if (clear_tailscale_key) {
+            merged.tailscale_auth_key.clear();
+        } else if (keep_existing_key_if_empty && merged.tailscale_auth_key.empty()) {
+            merged.tailscale_auth_key = cfg_.tailscale_auth_key;
+        }
         if (merged.model.empty()) {
             merged.model = cfg_.model;
         }
         if (merged.voice.empty()) {
             merged.voice = cfg_.voice;
+        }
+        if (merged.tailscale_hostname.empty()) {
+            merged.tailscale_hostname = "nye-oracle";
         }
         cfg_ = merged;
         xSemaphoreGive(mutex_);
@@ -138,6 +161,9 @@ esp_err_t ConfigStore::update(const OracleConfig& next, bool keep_existing_key_i
     nvs_set_i32(handle, "mic_shift", merged.mic_gain_shift);
     nvs_set_i32(handle, "spk_vol", merged.speaker_volume_pct);
     nvs_set_u8(handle, "loopback", merged.loopback_only ? 1 : 0);
+    nvs_set_u8(handle, "ts_en", merged.tailscale_enabled ? 1 : 0);
+    nvs_set_str(handle, "ts_host", merged.tailscale_hostname.c_str());
+    nvs_set_str(handle, "ts_key", merged.tailscale_auth_key.c_str());
     err = nvs_commit(handle);
     nvs_close(handle);
 

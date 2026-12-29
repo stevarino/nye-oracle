@@ -363,9 +363,10 @@ esp_err_t AudioIO::start_stream_playback(int volume_pct, uint32_t prebuffer_ms) 
     stream_abort_.store(false);
     stream_underruns_.store(0);
 
-    // Pin I2S speaker playback task to Core 1 so WiFi/TLS on Core 0 never starves DMA.
+    // Pin I2S speaker playback task to Core 1 at priority 9 (above MicroLink's
+    // ml_wg_mgr at prio 7) so WiFi/TLS/WireGuard never starve I2S DMA.
     BaseType_t ok = xTaskCreatePinnedToCore(
-        &AudioIO::playback_task_entry, "audio_play", 4096, this, 6, &play_task_, 1);
+        &AudioIO::playback_task_entry, "audio_play", 4096, this, 9, &play_task_, 1);
     if (ok != pdPASS) {
         play_task_ = nullptr;
         ESP_LOGE(kTag, "Failed to create Core 1 playback task");

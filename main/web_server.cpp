@@ -282,6 +282,7 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
   <div class="title-group">
     <span id="state-badge" class="badge idle">connecting</span>
     <span id="gemini-badge" class="badge">gemini: --</span>
+    <span id="ts-badge" class="badge" style="display:none;">ts: --</span>
   </div>
   <div class="stats" id="stats">Waiting for status...</div>
   <div class="controls">
@@ -325,12 +326,18 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
 </section>
 
 <main>
+  <div id="ts-login-banner" style="display:none;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:rgba(210,153,34,0.16);border:1px solid var(--amber);font-size:0.84rem;">
+    Tailscale login required: <a id="ts-login-link" href="#" target="_blank" style="color:var(--blue);word-break:break-all;"></a>
+  </div>
   <div id="log-box"></div>
 </main>
 <script>
   const logBox = document.getElementById('log-box');
   const stateBadge = document.getElementById('state-badge');
   const geminiBadge = document.getElementById('gemini-badge');
+  const tsBadge = document.getElementById('ts-badge');
+  const tsBanner = document.getElementById('ts-login-banner');
+  const tsLink = document.getElementById('ts-login-link');
   const battWidget = document.getElementById('batt-widget');
   const battFill = document.getElementById('batt-fill');
   const battText = document.getElementById('batt-text');
@@ -504,6 +511,25 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
         } else {
           geminiBadge.textContent = 'gemini: standby';
           geminiBadge.className = 'badge connecting';
+        }
+        if (s.ts_enabled) {
+          tsBadge.style.display = 'inline-block';
+          if (s.ts_connected && s.ts_vpn_ip) {
+            tsBadge.textContent = 'ts: ' + s.ts_vpn_ip;
+            tsBadge.className = 'badge recording';
+          } else {
+            tsBadge.textContent = 'ts: ' + (s.ts_state || 'connecting');
+            tsBadge.className = 'badge connecting';
+          }
+        } else {
+          tsBadge.style.display = 'none';
+        }
+        if (s.ts_auth_url) {
+          tsBanner.style.display = 'block';
+          tsLink.href = s.ts_auth_url;
+          tsLink.textContent = s.ts_auth_url;
+        } else {
+          tsBanner.style.display = 'none';
         }
         if (s.battery_pct >= 0) {
           const volts = (s.battery_mv / 1000).toFixed(2);
@@ -1295,6 +1321,47 @@ constexpr const char kWifiHtml[] = R"HTML(<!DOCTYPE html>
     <button id="btn-reconnect" class="primary">Reconnect (Try Priority Order)</button>
   </section>
 
+  <section class="panel">
+    <div class="panel-header">
+      <h2>Tailscale VPN (MicroLink)</h2>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <span id="ts-state-pill" class="pill">disabled</span>
+        <span id="ts-ip-pill" class="pill" style="display:none;"></span>
+        <span id="ts-peers-pill" class="pill" style="display:none;"></span>
+      </div>
+    </div>
+    <p class="hint">
+      Reach this device from anywhere on your Tailnet at <code>http://&lt;100.x.y.z&gt;/</code>.
+      Leave Auth Key blank to authorize via a one-click Tailscale login link (saved in flash once approved).
+    </p>
+    <div id="ts-auth-box" style="display:none;padding:8px 10px;border-radius:6px;background:rgba(210,153,34,0.16);border:1px solid var(--amber);font-size:0.84rem;">
+      Approve this device in Tailscale: <a id="ts-auth-link" href="#" target="_blank" style="color:var(--blue);word-break:break-all;"></a>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;">
+      <label class="inline" style="padding-bottom:6px;">
+        <input id="ts-enable" type="checkbox">
+        Enable Tailscale
+      </label>
+      <label>
+        Tailscale Hostname
+        <input id="ts-host" type="text" maxlength="32" placeholder="nye-oracle">
+      </label>
+      <label>
+        Auth Key (optional: tskey-auth-...)
+        <input id="ts-key" type="password" placeholder="(optional — blank uses login URL)" autocomplete="off">
+      </label>
+      <label id="wrap-ts-clear" class="inline" style="display:none;padding-bottom:6px;">
+        <input id="ts-clear-key" type="checkbox">
+        Clear saved auth key
+      </label>
+    </div>
+    <div class="btn-row">
+      <button id="btn-ts-save" class="primary">Save &amp; Apply Tailscale</button>
+      <button id="btn-ts-reset" class="danger">Reset Tailscale Identity</button>
+      <span id="ts-toast" style="font-size:0.84rem;color:var(--green);"></span>
+    </div>
+  </section>
+
   <div class="grid">
     <section class="panel">
       <div class="panel-header">
@@ -1608,9 +1675,90 @@ constexpr const char kWifiHtml[] = R"HTML(<!DOCTYPE html>
     } catch (_) {}
   }
 
+  async function pollTailscale(populateForm = false) {
+    try {
+      const res = await fetch('/api/tailscale', { cache: 'no-store' });
+      if (!res.ok) return;
+      const t = await res.json();
+      const sp = document.getElementById('ts-state-pill');
+      const ip = document.getElementById('ts-ip-pill');
+      const pp = document.getElementById('ts-peers-pill');
+      const box = document.getElementById('ts-auth-box');
+      const lnk = document.getElementById('ts-auth-link');
+
+      sp.textContent = t.state || 'disabled';
+      sp.className = 'pill ' + (t.connected ? 'ok' : (t.enabled ? 'warn' : ''));
+      if (t.vpn_ip) {
+        ip.style.display = 'inline-block';
+        ip.textContent = t.vpn_ip;
+        ip.className = 'pill ok';
+      } else {
+        ip.style.display = 'none';
+      }
+      if (t.connected) {
+        pp.style.display = 'inline-block';
+        pp.textContent = t.peer_count + ' peer(s)';
+      } else {
+        pp.style.display = 'none';
+      }
+      if (t.auth_url) {
+        box.style.display = 'block';
+        lnk.href = t.auth_url;
+        lnk.textContent = t.auth_url;
+      } else {
+        box.style.display = 'none';
+      }
+      if (populateForm) {
+        document.getElementById('ts-enable').checked = !!t.enabled;
+        document.getElementById('ts-host').value = t.hostname || 'nye-oracle';
+        document.getElementById('ts-key').value = '';
+        document.getElementById('ts-key').placeholder = t.has_auth_key
+          ? '(key saved — enter new to replace)'
+          : (t.has_stored_creds ? '(registered in NVS — no key needed)' : '(optional — blank uses login URL)');
+        document.getElementById('wrap-ts-clear').style.display = t.has_auth_key ? 'flex' : 'none';
+        document.getElementById('ts-clear-key').checked = false;
+      }
+    } catch (_) {}
+  }
+
+  document.getElementById('btn-ts-save').onclick = async () => {
+    const msg = document.getElementById('ts-toast');
+    msg.textContent = 'Applying...';
+    msg.style.color = 'var(--green)';
+    try {
+      const res = await fetch('/api/tailscale', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('ts-enable').checked,
+          hostname: document.getElementById('ts-host').value.trim(),
+          auth_key: document.getElementById('ts-key').value.trim(),
+          clear_key: document.getElementById('ts-clear-key').checked
+        })
+      });
+      msg.textContent = res.ok ? 'Saved! Updating Tailscale...' : 'Failed to save';
+      if (!res.ok) msg.style.color = 'var(--red)';
+      else setTimeout(() => pollTailscale(true), 1200);
+    } catch (_) {
+      msg.textContent = 'Network error';
+      msg.style.color = 'var(--red)';
+    }
+  };
+
+  document.getElementById('btn-ts-reset').onclick = async () => {
+    if (!confirm('Erase stored Tailscale device keys from flash and re-register?')) return;
+    const msg = document.getElementById('ts-toast');
+    try {
+      await fetch('/api/tailscale/reset', { method: 'POST' });
+      msg.textContent = 'Identity reset! Re-registering if enabled...';
+      setTimeout(() => pollTailscale(true), 1500);
+    } catch (_) {}
+  };
+
   refresh();
   pollBattery();
-  setInterval(() => { refresh(); pollBattery(); }, 4000);
+  pollTailscale(true);
+  setInterval(() => { refresh(); pollBattery(); pollTailscale(false); }, 4000);
 </script>
 </body>
 </html>
@@ -1632,7 +1780,7 @@ esp_err_t WebServer::start(Callbacks&& callbacks) {
     cfg.server_port = CONFIG_ORACLE_HTTP_PORT;
     cfg.stack_size = 8192;
     cfg.max_open_sockets = 6;
-    cfg.max_uri_handlers = 24;
+    cfg.max_uri_handlers = 28;
     cfg.lru_purge_enable = true;
 
     esp_err_t err = httpd_start(&server_, &cfg);
@@ -1663,6 +1811,9 @@ esp_err_t WebServer::start(Callbacks&& callbacks) {
         {"/api/wifi/delete",         HTTP_POST, &WebServer::handle_delete_wifi,        this},
         {"/api/wifi/reconnect",      HTTP_POST, &WebServer::handle_reconnect_wifi,     this},
         {"/api/wifi/scan",           HTTP_GET,  &WebServer::handle_scan_wifi,          this},
+        {"/api/tailscale",           HTTP_GET,  &WebServer::handle_get_tailscale,      this},
+        {"/api/tailscale",           HTTP_POST, &WebServer::handle_post_tailscale,     this},
+        {"/api/tailscale/reset",     HTTP_POST, &WebServer::handle_reset_tailscale,    this},
     };
     for (const auto& u : uris) {
         httpd_register_uri_handler(server_, &u);
@@ -1758,6 +1909,11 @@ esp_err_t WebServer::handle_status(httpd_req_t* req) {
     json += "\"wifi_ssid\":\"" + codec::json_escape(st.wifi_ssid) + "\",";
     json += "\"wifi_detail\":\"" + codec::json_escape(st.wifi_detail) + "\",";
     json += std::string("\"wifi_upstream\":") + (st.wifi_upstream ? "true" : "false") + ",";
+    json += std::string("\"ts_enabled\":") + (st.ts_enabled ? "true" : "false") + ",";
+    json += std::string("\"ts_connected\":") + (st.ts_connected ? "true" : "false") + ",";
+    json += "\"ts_state\":\"" + codec::json_escape(st.ts_state) + "\",";
+    json += "\"ts_vpn_ip\":\"" + codec::json_escape(st.ts_vpn_ip) + "\",";
+    json += "\"ts_auth_url\":\"" + codec::json_escape(st.ts_auth_url) + "\",";
     json += std::string("\"gemini_connected\":") + (st.gemini_connected ? "true" : "false") + ",";
     json += std::string("\"loopback\":") + (st.loopback_mode ? "true" : "false") + ",";
     json += "\"active_char_id\":\"" + codec::json_escape(st.active_character_id) + "\",";
@@ -2203,6 +2359,75 @@ esp_err_t WebServer::handle_scan_wifi(httpd_req_t* req) {
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, json.data(), static_cast<ssize_t>(json.size()));
+}
+
+esp_err_t WebServer::handle_get_tailscale(httpd_req_t* req) {
+    auto* self = static_cast<WebServer*>(req->user_ctx);
+    TailscaleStatus ts{};
+    OracleConfig cfg{};
+    if (self != nullptr && self->cb_.get_tailscale_status) {
+        ts = self->cb_.get_tailscale_status();
+    }
+    if (self != nullptr && self->cb_.get_config) {
+        cfg = self->cb_.get_config();
+    }
+
+    std::string json;
+    json.reserve(384);
+    json += "{\"enabled\":" + std::string(cfg.tailscale_enabled ? "true" : "false") +
+            ",\"connected\":" + std::string(ts.connected ? "true" : "false") +
+            ",\"has_stored_creds\":" + std::string(ts.has_stored_creds ? "true" : "false") +
+            ",\"has_auth_key\":" + std::string(cfg.tailscale_auth_key.empty() ? "false" : "true") +
+            ",\"hostname\":\"" + codec::json_escape(cfg.tailscale_hostname) +
+            "\",\"state\":\"" + codec::json_escape(ts.state) +
+            "\",\"vpn_ip\":\"" + codec::json_escape(ts.vpn_ip) +
+            "\",\"auth_url\":\"" + codec::json_escape(ts.auth_url) +
+            "\",\"peer_count\":" + std::to_string(ts.peer_count) + "}";
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, json.data(), static_cast<ssize_t>(json.size()));
+}
+
+esp_err_t WebServer::handle_post_tailscale(httpd_req_t* req) {
+    auto* self = static_cast<WebServer*>(req->user_ctx);
+    if (self == nullptr || !self->cb_.set_tailscale_config) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Not configured");
+        return ESP_OK;
+    }
+
+    std::string body;
+    if (read_body(req, 1024, body) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body");
+        return ESP_OK;
+    }
+
+    bool enabled = false;
+    bool clear_key = false;
+    std::string hostname;
+    std::string auth_key;
+    json_extract_bool(body, "enabled", enabled);
+    json_extract_bool(body, "clear_key", clear_key);
+    codec::json_extract_string(body, "hostname", 0, hostname);
+    codec::json_extract_string(body, "auth_key", 0, auth_key);
+
+    esp_err_t err = self->cb_.set_tailscale_config(enabled, hostname, auth_key, clear_key);
+    if (err != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to save Tailscale config");
+        return ESP_OK;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "ok", HTTPD_RESP_USE_STRLEN);
+}
+
+esp_err_t WebServer::handle_reset_tailscale(httpd_req_t* req) {
+    auto* self = static_cast<WebServer*>(req->user_ctx);
+    if (self != nullptr && self->cb_.reset_tailscale) {
+        self->cb_.reset_tailscale();
+    }
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "ok", HTTPD_RESP_USE_STRLEN);
 }
 
 } // namespace oracle

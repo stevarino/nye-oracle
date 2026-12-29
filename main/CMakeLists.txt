@@ -7,6 +7,7 @@ idf_component_register(
         "wifi_store.cpp"
         "captive_portal.cpp"
         "wifi_manager.cpp"
+        "tailscale_manager.cpp"
         "web_server.cpp"
         "rgb_led.cpp"
         "button.cpp"
@@ -28,6 +29,7 @@ idf_component_register(
         esp_psram
         esp_timer
         esp_wifi
+        fugo101__microlink
         mbedtls
         nvs_flash
 )

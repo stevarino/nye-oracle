@@ -16,6 +16,9 @@ struct OracleConfig {
     int mic_gain_shift = 12;
     int speaker_volume_pct = 50;
     bool loopback_only = false;
+    bool tailscale_enabled = false;
+    std::string tailscale_hostname;
+    std::string tailscale_auth_key;
 };
 
 class ConfigStore {
@@ -31,9 +34,10 @@ public:
 
     OracleConfig get() const;
 
-    // Saves updated fields to NVS (if update.api_key is empty, keeps existing key
-    // unless clear_api_key is true).
-    esp_err_t update(const OracleConfig& next, bool keep_existing_key_if_empty = true);
+    // Saves updated fields to NVS (empty secret keys preserve existing values unless cleared).
+    esp_err_t update(const OracleConfig& next,
+                     bool keep_existing_key_if_empty = true,
+                     bool clear_tailscale_key = false);
 
 private:
     mutable SemaphoreHandle_t mutex_ = nullptr;

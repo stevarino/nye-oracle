@@ -18,6 +18,7 @@
 #include "pins.hpp"
 #include "rgb_led.hpp"
 #include "sdkconfig.h"
+#include "tailscale_manager.hpp"
 #include "web_server.hpp"
 #include "wifi_manager.hpp"
 #include "wifi_store.hpp"
@@ -64,7 +65,7 @@ struct BgConnectJob {
         xSemaphoreTake(done_sem, 0);
 
         BaseType_t ok = xTaskCreatePinnedToCore(
-            &BgConnectJob::task_entry, "gemini_conn", 12288, this, 4, nullptr, 0);
+            &BgConnectJob::task_entry, "gemini_conn", 12288, this, 6, nullptr, 0);
         if (ok != pdPASS) {
             ESP_LOGE(kTag, "Failed to spawn background connect task");
             running.store(false);
@@ -87,6 +88,21 @@ struct BgConnectJob {
     }
 };
 
+// Temporarily raises the current task's priority during active voice turns so
+// Gemini Live WebSocket RX/TX outranks Tailscale background tasks (prio 5-7),
+// while staying below lwIP (18) and WiFi (23).
+struct ScopedTaskPriority {
+    UBaseType_t prev;
+    explicit ScopedTaskPriority(UBaseType_t target) : prev(uxTaskPriorityGet(nullptr)) {
+        if (target > prev) {
+            vTaskPrioritySet(nullptr, target);
+        }
+    }
+    ~ScopedTaskPriority() {
+        vTaskPrioritySet(nullptr, prev);
+    }
+};
+
 } // namespace
 
 extern "C" void app_main(void) {
@@ -106,6 +122,7 @@ extern "C" void app_main(void) {
     static oracle::BatteryMonitor battery;
     static oracle::AudioIO audio;
     static oracle::WifiManager wifi;
+    static oracle::TailscaleManager tailscale;
     static oracle::WebServer web_server;
     static oracle::GeminiLiveClient gemini;
     static BgConnectJob bg_connect;
@@ -118,8 +135,11 @@ extern "C" void app_main(void) {
     static std::atomic<bool> test_tone_requested{false};
     static std::atomic<bool> session_reset_requested{false};
     static std::atomic<bool> wifi_got_ip_pending{false};
+    static std::atomic<bool> tailscale_apply_pending{false};
+    static std::atomic<bool> tailscale_reset_pending{false};
 
     ESP_ERROR_CHECK(config_store.init());
+    ESP_ERROR_CHECK(tailscale.init());
     {
         const auto boot_cfg = config_store.get();
         ESP_ERROR_CHECK(char_store.init(boot_cfg.voice, boot_cfg.system_prompt));
@@ -152,6 +172,7 @@ extern "C" void app_main(void) {
     auto status_provider = []() -> oracle::DeviceStatus {
         const auto cfg = config_store.get();
         const auto winfo = wifi.status();
+        const auto tsinfo = tailscale.status();
         oracle::Character active;
         const bool has_active = char_store.get_active(active);
 
@@ -161,6 +182,11 @@ extern "C" void app_main(void) {
         st.wifi_ssid = winfo.ssid;
         st.wifi_detail = winfo.state_detail;
         st.wifi_upstream = winfo.upstream_ok;
+        st.ts_enabled = cfg.tailscale_enabled;
+        st.ts_connected = tsinfo.connected;
+        st.ts_state = tsinfo.state;
+        st.ts_vpn_ip = tsinfo.vpn_ip;
+        st.ts_auth_url = tsinfo.auth_url;
         st.gemini_connected = !bg_connect.running.load() && gemini.is_connected();
         st.loopback_mode = cfg.loopback_only || cfg.api_key.empty();
         if (has_active) {
@@ -187,6 +213,7 @@ extern "C" void app_main(void) {
         }
         if (info.upstream_ok) {
             session_reset_requested.store(true);
+            tailscale_apply_pending.store(true);
         }
     });
     if (wifi_err != ESP_OK) {
@@ -268,7 +295,39 @@ extern "C" void app_main(void) {
                 cbs.reconnect_wifi = []() { wifi.trigger_reconnect(); };
                 cbs.scan_wifi = []() { return wifi.scan_nearby(); };
                 cbs.get_wifi_status = []() { return wifi.status(); };
+                cbs.get_tailscale_status = []() { return tailscale.status(); };
+                cbs.set_tailscale_config = [](bool enabled, const std::string& hostname,
+                                              const std::string& auth_key, bool clear_key) {
+                    auto next = config_store.get();
+                    next.tailscale_enabled = enabled;
+                    if (!hostname.empty()) next.tailscale_hostname = hostname;
+                    next.tailscale_auth_key = auth_key;
+                    esp_err_t err = config_store.update(next, true, clear_key);
+                    if (err == ESP_OK) {
+                        tailscale_apply_pending.store(true);
+                    }
+                    return err;
+                };
+                cbs.reset_tailscale = []() {
+                    tailscale_reset_pending.store(true);
+                };
                 web_server.start(std::move(cbs));
+            }
+        }
+
+        // Handle Tailscale identity reset or config apply / WiFi rebind
+        if (tailscale_reset_pending.exchange(false)) {
+            tailscale.factory_reset();
+            if (wifi.has_upstream()) {
+                tailscale.apply_config(config_store.get(), true);
+            }
+        }
+        if (tailscale_apply_pending.exchange(false)) {
+            const auto cfg = config_store.get();
+            if (!cfg.tailscale_enabled) {
+                tailscale.stop();
+            } else if (wifi.has_upstream()) {
+                tailscale.apply_config(cfg, false);
             }
         }
 
@@ -340,6 +399,7 @@ extern "C" void app_main(void) {
         }
 
         // --- Button pressed: start recording IMMEDIATELY (zero wait for network!) ---
+        ScopedTaskPriority voice_turn_priority(8);
         const auto cfg = effective_config();
         const bool use_gemini =
             wifi.is_connected() && !cfg.loopback_only && !cfg.api_key.empty();
