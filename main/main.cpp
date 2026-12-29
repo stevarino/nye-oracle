@@ -261,6 +261,7 @@ extern "C" void app_main(void) {
     int idle_ticks = 0;
     int batt_ticks = 0;
     int low_batt_warn_ticks = 0;
+    bool startup_chime_played = false;
 
     while (true) {
         // Start WebServer from app_main's 16 KB stack once WiFi obtains an IP.
@@ -420,7 +421,22 @@ extern "C" void app_main(void) {
         }
 
         // Keep idle LED strictly linked to live Gemini connection (on when connected, off when dropped)
-        apa106.set_mode(idle_visual_mode());
+        const oracle::LedMode current_idle_mode = idle_visual_mode();
+        apa106.set_mode(current_idle_mode);
+
+        // Play a brief one-shot startup chime once initially connected
+        if (!startup_chime_played) {
+            const auto cfg = config_store.get();
+            const bool expect_gemini = !cfg.loopback_only && !cfg.api_key.empty();
+            const bool ready_for_chime = expect_gemini
+                ? (current_idle_mode == oracle::LedMode::kIdle)
+                : wifi.is_connected();
+            if (ready_for_chime) {
+                startup_chime_played = true;
+                ESP_LOGI(kTag, "Connected -> playing startup chime (vol=%d%%)", cfg.speaker_volume_pct);
+                audio.play_startup_chime(cfg.speaker_volume_pct);
+            }
+        }
 
         // Sample battery voltage every ~2 s while idle (away from speaker/mic peak loads)
         if (++batt_ticks >= 200) {

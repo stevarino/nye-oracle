@@ -54,6 +54,7 @@ public:
     esp_err_t end_playback();
     esp_err_t play_recorded(int volume_pct);
     esp_err_t play_test_tone(uint32_t freq_hz = 440, uint32_t duration_ms = 1000, int volume_pct = 50);
+    esp_err_t play_startup_chime(int volume_pct = 50);
 
     const int16_t* recorded_data() const { return record_buf_; }
     size_t recorded_samples() const { return recorded_samples_; }

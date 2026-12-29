@@ -652,4 +652,65 @@ esp_err_t AudioIO::play_test_tone(uint32_t freq_hz, uint32_t duration_ms, int vo
     return (err != ESP_OK) ? err : end_err;
 }
 
+esp_err_t AudioIO::play_startup_chime(int volume_pct) {
+    if (volume_pct <= 0) {
+        return ESP_OK;
+    }
+    esp_err_t err = begin_playback();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    // Brief 480 ms ascending major-triad bell chime (C5 -> E5 -> G5)
+    struct Note {
+        float freq_hz;
+        float start_sec;
+        float decay_sec;
+        float amp;
+    };
+    static constexpr Note kNotes[] = {
+        {523.25f, 0.000f, 0.16f, 0.55f}, // C5
+        {659.25f, 0.095f, 0.17f, 0.60f}, // E5
+        {783.99f, 0.190f, 0.22f, 0.70f}, // G5
+    };
+    constexpr uint32_t kDurationMs = 480;
+    const size_t total = (static_cast<size_t>(kSpkSampleRateHz) * kDurationMs) / 1000;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kAttackSec = 0.006f;
+    constexpr float kBaseAmp = 9000.0f;
+
+    int16_t mono_chunk[kTxChunkSamples];
+    size_t idx = 0;
+    while (idx < total) {
+        const size_t count = std::min(kTxChunkSamples, total - idx);
+        for (size_t i = 0; i < count; ++i) {
+            const size_t pos = idx + i;
+            const float t = static_cast<float>(pos) / static_cast<float>(kSpkSampleRateHz);
+            float mix = 0.0f;
+            for (const auto& n : kNotes) {
+                const float dt = t - n.start_sec;
+                if (dt < 0.0f) continue;
+                const float attack = (dt < kAttackSec) ? (dt / kAttackSec) : 1.0f;
+                const float env = attack * std::exp(-dt / n.decay_sec);
+                const float ph = kTwoPi * n.freq_hz * dt;
+                mix += n.amp * env * (std::sin(ph) + 0.18f * std::sin(2.0f * ph));
+            }
+            if ((total - pos) <= kFadeSamples) {
+                mix *= static_cast<float>(total - pos - 1) / static_cast<float>(kFadeSamples);
+            }
+            const int32_t sample = std::clamp<int32_t>(
+                static_cast<int32_t>(std::lround(mix * kBaseAmp)), -32768, 32767);
+            mono_chunk[i] = static_cast<int16_t>(sample);
+        }
+        err = write_playback_pcm(mono_chunk, count, volume_pct);
+        if (err != ESP_OK) {
+            break;
+        }
+        idx += count;
+    }
+
+    esp_err_t end_err = end_playback();
+    return (err != ESP_OK) ? err : end_err;
+}
+
 } // namespace oracle
