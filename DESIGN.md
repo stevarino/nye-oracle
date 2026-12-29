@@ -1,12 +1,18 @@
 # General
 
-This project is an interactive voice device that uses Google Gemini to play a character. The hardware invloves an ESP32-S3-WROOM-1 N16R8 development board as well as an I2S speaker and microphone. The user will push a button and ask a question. The audio is streamed to Gemini along with context and voice notes, where an audio stream is then streamed back and played over the speaker.
+This project is an interactive voice device that uses the Google Gemini Live API to play a character. The hardware consists of an **ESP32-S3-WROOM-1 N16R8** (16 MB Flash, 8 MB Octal PSRAM) paired with an I2S microphone, an I2S speaker amplifier, a push-to-talk button, an onboard RGB status LED, and a resistor-divider battery monitor. The user holds the button to ask a question; 16 kHz PCM audio streams to Gemini along with the active character's context and voice notes, and the 24 kHz PCM audio response streams back in real time over the speaker.
+
+---
 
 # Hardware
 
+> **ESP32-S3-WROOM-1 N16R8 pin constraints:**
+> - **GPIOs 33–37** are reserved for Octal PSRAM/Flash and must not be used.
+> - **ADC2 (GPIOs 11–20)** cannot be read while WiFi is active, so the battery voltage sensor must stay on **ADC1 (GPIOs 1–10)**.
+
 ## Microphone
 
-INMP441 I2S Omnidirectional Microphone
+**INMP441** I2S Omnidirectional Microphone (`I2S_NUM_0` RX, 16 kHz, 32-bit Phillips standard)
 
 | Pin            | ESP32-S3 Pin | Function                         |
 | -------------- | ------------ | -------------------------------- |
@@ -15,9 +21,11 @@ INMP441 I2S Omnidirectional Microphone
 | SD (DOUT)      | GPIO 21      | I2S Serial Data Input (from mic) |
 | L/R            | GND          | Channel select (Left channel)    |
 
+> **Wiring note:** `L/R` **must** be tied to `GND` (leaving it floating causes the INMP441 to tri-state `SD` unpredictably, producing choppy/robotic audio). Firmware also enables an internal pull-down on `GPIO 21` (`SD`) to prevent bit-31 MSB glitches when coming out of Hi-Z.
+
 ## Speaker
 
-NS4168 I2S Speaker/Amp
+**NS4168** I2S Speaker/Amp (`I2S_NUM_1` TX, 24 kHz stereo duplicated from mono)
 
 | Pin         | ESP32-S3 Pin | Function                           |
 | ----------- | ------------ | ---------------------------------- |
@@ -27,7 +35,7 @@ NS4168 I2S Speaker/Amp
 
 ## Button
 
-Push button pulled high (low on press). Used to indicate that 
+Momentary push button wired between GPIO and `GND`, using the ESP32-S3's internal pull-up (active-low on press, 30 ms software debounce). Hold to record/stream; pressing while the Oracle is speaking interrupts playback.
 
 | Pin         | ESP32-S3 Pin | Function                           |
 | ----------- | ------------ | ---------------------------------- |
@@ -35,26 +43,109 @@ Push button pulled high (low on press). Used to indicate that
 
 ## Status LED
 
-Onboard addressable WS2812 RGB LED
+Onboard addressable **WS2812** RGB LED driven via the ESP-IDF RMT TX driver (configurable via `CONFIG_ORACLE_RGB_LED_GPIO`).
 
 | Pin         | ESP32-S3 Pin | Function                           |
 | ----------- | ------------ | ---------------------------------- |
-| RGB LED     | GPIO 48      | Status indicator (Green/Blue/etc.) |
+| RGB LED     | GPIO 48      | Status indicator                   |
 
 ## Battery Monitor
 
-1S2P Li-ion/LiPo pack (3.2 V – 4.2 V) via a 2:1 resistor voltage divider (two 100 kΩ resistors)
+**1S2P Li-ion/LiPo pack** (3.2 V – 4.2 V) measured through a 2:1 voltage divider (two 100 kΩ resistors) into `ADC1_CH9`, calibrated via ESP32-S3 eFuse curve fitting.
 
 | Pin         | ESP32-S3 Pin | Function                           |
 | ----------- | ------------ | ---------------------------------- |
 | VBAT_DIV    | GPIO 10      | ADC1_CH9 battery voltage sense     |
 
+---
+
 # Software
 
-The software is an ESP-IDF C++ binary that connects to WiFi, hosts an HTML console/settings page with live logs, character/voice configuration, and a WebSocket connection to the Google Gemini Live API (`BidiGenerateContent`).
+The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 
-- **Idle**: RGB LED off; maintains the Gemini Live session in the background.
-- **Button pressed**: RGB LED turns **Green** (Amber briefly if reconnecting) and 16 kHz PCM audio from the INMP441 microphone streams in real time to Gemini using manual push-to-talk VAD (`activityStart` / `activityEnd`).
-- **Button released**: RGB LED turns **Purple** while waiting for Gemini, then **Blue** as the streamed 24 kHz PCM audio response plays over the NS4168 speaker.
-- **Loopback fallback**: If no Gemini API key is configured (or Loopback mode is toggled on in the Web UI), releasing the button replays the recorded audio locally over the speaker.
+## Interaction State Machine & LED Indicators
 
+- **Idle**: RGB LED **off**. Maintains the Gemini Live WebSocket in the background, samples battery voltage every ~2 s away from speaker/mic peak loads (brief red blink every ~10 s if battery ≤ 15%), and serves the Web UI.
+- **Recording (Button pressed)**: RGB LED turns **Green** immediately. 16 kHz PCM capture into PSRAM starts with zero wait for the network; if Gemini is disconnected (e.g., after its 120 s idle timeout), a background task reconnects in parallel on Core 0 and catches up buffered audio in 256 ms chunks once ready.
+- **Thinking (Button released)**: RGB LED turns **Purple** while any remaining buffered audio catches up, `activityEnd` is sent, and the first audio chunk arrives from Gemini.
+- **Playing**: RGB LED turns **Blue** as streamed 24 kHz PCM plays through the Core 1 jitter buffer. Pressing the button during playback aborts early.
+- **Error**: Brief **Red** flash on audio/network failure.
+- **Loopback fallback**: If no Gemini API key is configured (or Loopback mode is enabled on `/`), releasing the button replays the recorded audio locally over the speaker.
+
+## Flash Partition Layout (`partitions.csv`)
+
+16 MB Flash with custom partitions so firmware flashes do not erase user data:
+
+| Partition | Offset | Size | Purpose |
+| --- | --- | --- | --- |
+| `nvs` | `0x9000` | 24 KB | Device config (`oracle_cfg`), Tailscale/MicroLink keys (`microlink`), WiFi calibration |
+| `phy_init` | `0xf000` | 4 KB | RF PHY init data |
+| `factory` | `0x10000` | 4 MB | Application firmware binary (`~1.4 MB` used, ~66% free) |
+| `chars` | `0x410000` | 256 KB | Dedicated NVS partition for up to 32 saved characters (`characters`) and prioritized WiFi profiles (`wifi_nets`) |
+
+## Audio Pipeline & Task Scheduling
+
+- **Microphone Capture (`AudioIO`, I2S0 RX)**:
+  - 16 kHz, 32-bit mono slot with 12 RX DMA descriptors.
+  - Discards the first 120 ms after channel enable to avoid INMP441 wake-up transients.
+  - Applies `sanitize_inmp411_sample()` bit-31 MSB glitch repair, configurable right-shift gain (`mic_gain_shift` 8–16; `16 = 0 dB`, `14 = +12 dB`, `12 = +24 dB`, `10 = +36 dB`), and a 1st-order floating-point DC blocker (`α = 0.995`).
+  - Buffers full utterance in PSRAM so background reconnects never lose speech.
+- **Speaker Playback (`AudioIO`, I2S1 TX)**:
+  - 24 kHz stereo output fed by a dedicated **Core 1** `audio_play` task (**priority 9**) reading from a **512 KB PSRAM ring buffer** (~10.9 s capacity) with a **350 ms pre-buffer** to absorb WiFi/TLS jitter.
+  - Leading zero-only PCM chunks from Gemini are filtered before playback begins.
+  - Volume (`0–100%`) is stored in a `std::atomic<int>` so Web UI slider/mute changes apply on the very next 21 ms audio chunk without interrupting speech.
+- **Priority Hierarchy (Coexisting with Tailscale)**:
+  - WiFi driver (`23`, Core 0) & lwIP `tcpip_thread` (`18`, Core 0) stay at top priority.
+  - `audio_play` runs at **priority 9 (Core 1)**, above MicroLink's `ml_wg_mgr` (`7`) and `ml_coord` (`5`).
+  - `app_main` temporarily boosts to **priority 8 (Core 0)** via RAII (`ScopedTaskPriority`) during active voice turns so Gemini WebSocket RX/TX outranks `ml_net_io` (`7`) and `ml_derp_tx` (`5`), then returns to priority `1` when idle.
+  - `gemini_conn` background reconnect runs at **priority 6 (Core 0)**.
+
+## Gemini Live API Integration
+
+- Uses a custom RFC 6455 TLS WebSocket client (`ws_client`) connecting to `generativelanguage.googleapis.com:443` (`BidiGenerateContent` `v1beta`).
+- Default model: `models/gemini-live-1`; supports any Gemini Live preset voice (configured per character).
+- Uses manual push-to-talk VAD (`realtimeInput.activityStart` / `realtimeInput.activityEnd`) and accepts server JSON delivered in both text (`0x1`) and binary (`0x2`) WebSocket frames.
+- Combines each character's `context` and `voice_notes` into the `setup` system instruction.
+
+## Networking, WiFi Failover & Tailscale
+
+- **WiFi Failover (`wifi_manager`, `wifi_store`, `captive_portal`)**:
+  - Stores an ordered list of WiFi networks (optional password for open networks) in the `chars` NVS partition, seeded from Kconfig on first boot.
+  - Iterates networks top-to-bottom; after DHCP, probes `http://connectivitycheck.gstatic.com/generate_204`.
+  - If redirected to a captive portal, parses the landing page HTML and attempts automated form/button agreement before re-verifying upstream connectivity.
+  - If a network lacks upstream internet, falls through to the next entry (keeping the last reachable LAN as a fallback so the Web UI remains accessible).
+- **Tailscale VPN (`tailscale_manager`, `fugo101/microlink` v4.0.0)**:
+  - Synchronizes wall-clock time via SNTP (`pool.ntp.org`) before starting MicroLink.
+  - Supports both **interactive login** (blank auth key -> displays a one-click `https://login.tailscale.com/a/...` URL banner; credentials persist in NVS) and **pre-auth keys** (`tskey-auth-...`).
+  - Exposes a real lwIP WireGuard `netif`, so `esp_http_server` on `0.0.0.0:80` automatically answers on `http://<100.x.y.z>/` and MagicDNS hostnames.
+  - Rebinds automatically on WiFi failover/reconnection.
+  - Tuned in `sdkconfig.defaults` for N16R8 PSRAM headroom: `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`, `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y`, `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16`, `CONFIG_ESP_WIFI_RX_BA_WIN=16`, `CONFIG_LWIP_TCP_WND_DEFAULT=16384`, `CONFIG_ML_MAX_PEERS=32`, `CONFIG_WIREGUARD_MAX_PEERS=32`, and 256 KB PSRAM HTTP/2 & JSON buffers.
+  - Sets internal MicroLink/WireGuard log tags (`ml_coord`, `wg`, `ml_derp`, etc.) to `ESP_LOG_WARN` so serial and web logs remain clean while high-level status logs under `tailscale`.
+
+## Battery Monitoring (`battery_monitor`)
+
+- Takes 16 ADC samples on `GPIO 10` (`ADC1_CH9`), applies a trimmed mean to reject spikes, converts to millivolts via eFuse curve-fitting calibration (multiplied by 2 for the 100 kΩ / 100 kΩ divider), smooths with an EMA filter, and maps voltage to a 1S Li-ion discharge curve (`3.20 V = 0%` to `4.20 V = 100%`).
+
+## Web Server & Source Modules
+
+`WebServer` starts on `app_main`'s 16 KB stack (never inside `sys_evt`) and serves four single-file dark-mode pages (`/`, `/characters`, `/wifi`, `/logs`) plus JSON REST APIs (`/api/status`, `/api/config`, `/api/volume`, `/api/session/reset`, `/api/test-tone`, `/api/characters*`, `/api/wifi*`, `/api/tailscale*`, `/api/logs*`).
+
+| Module (`main/`) | Responsibility |
+| --- | --- |
+| `main.cpp` | Orchestration loop, push-to-talk state machine, background Gemini reconnect & PSRAM catch-up |
+| `pins.hpp` | Centralized GPIO pin definitions |
+| `audio_io.{hpp,cpp}` | I2S0 mic capture, DC blocker, MSB repair, Core 1 PSRAM jitter-buffered I2S1 playback |
+| `ws_client.{hpp,cpp}` | Minimal RFC 6455 TLS WebSocket client |
+| `gemini_live.{hpp,cpp}` | Gemini Live `BidiGenerateContent` protocol client |
+| `config_store.{hpp,cpp}` | NVS-backed device, Gemini, audio, and Tailscale settings |
+| `character_store.{hpp,cpp}` | Persistent multi-character CRUD in the `chars` NVS partition |
+| `wifi_store.{hpp,cpp}` | Prioritized WiFi network list in the `chars` NVS partition |
+| `wifi_manager.{hpp,cpp}` | Ordered WiFi failover supervisor & AP scanner |
+| `captive_portal.{hpp,cpp}` | HTTP 204 upstream probe & automated captive portal form/click-through |
+| `tailscale_manager.{hpp,cpp}` | MicroLink WireGuard/Tailscale lifecycle, SNTP sync, status & login URL tracking |
+| `battery_monitor.{hpp,cpp}` | Calibrated ADC1 1S2P battery voltage & percentage estimator |
+| `web_server.{hpp,cpp}` | Embedded HTTP server, REST APIs, and 4-page Web UI |
+| `log_buffer.{hpp,cpp}` | 32 KB thread-safe ring buffer hooking `esp_log_set_vprintf()` |
+| `rgb_led.{hpp,cpp}` | RMT-based WS2812 RGB LED driver |
+| `button.{hpp,cpp}` | Active-low debounced push-to-talk button |
+| `codec_utils.hpp` | Base64 encode/decode and lightweight JSON escape/extract helpers |
