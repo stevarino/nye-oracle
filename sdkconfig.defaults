@@ -1,0 +1,30 @@
+# Target hardware: ESP32-S3-WROOM-1 N16R8 (16MB Flash, 8MB Octal PSRAM)
+CONFIG_IDF_TARGET="esp32s3"
+
+# 16MB Flash + custom 4MB app partition table
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 8MB Octal PSRAM
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# TLS root CA bundle for generativelanguage.googleapis.com
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# Increase main & system event task stack sizes for TLS, WebSocket, and audio streaming
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+
+# Enable HTTP server headers/URI length headroom
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# Higher FreeRTOS tick rate (1000 Hz) for crisp 1ms debouncing and timing
+CONFIG_FREERTOS_HZ=1000
+
+# Default log level
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

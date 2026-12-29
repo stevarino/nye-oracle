@@ -1,0 +1,108 @@
+menu "NYE Oracle Configuration"
+
+    config ORACLE_WIFI_SSID
+        string "WiFi SSID"
+        default ""
+        help
+            SSID (network name) for the ESP32-S3 to connect to.
+            Set this via 'idf.py menuconfig' -> 'NYE Oracle Configuration'.
+
+    config ORACLE_WIFI_PASSWORD
+        string "WiFi Password"
+        default ""
+        help
+            WPA2/WPA3 password for the WiFi network.
+
+    config ORACLE_WIFI_MAX_RETRY
+        int "Maximum WiFi reconnect attempts before backoff"
+        default 10
+        range 1 100
+        help
+            Number of immediate reconnect retries before slowing down retry interval.
+
+    config ORACLE_HTTP_PORT
+        int "HTTP Log Server Port"
+        default 80
+        range 1 65535
+        help
+            TCP port for the web server hosting the live log and settings HTML page.
+
+    config ORACLE_GEMINI_API_KEY
+        string "Google Gemini API Key"
+        default ""
+        help
+            Gemini API key from Google AI Studio (https://aistudio.google.com/apikey).
+            Can also be set or updated at runtime via the device Web UI (stored in NVS).
+            If left empty, the device falls back to local mic-to-speaker loopback mode.
+
+    config ORACLE_GEMINI_MODEL
+        string "Gemini Live Model ID"
+        default "gemini-live-1"
+        help
+            Model identifier for the Gemini Live API (BidiGenerateContent), e.g.
+            'gemini-live-1' or 'gemini-2.5-flash-native-audio-preview-12-2025'.
+            Can also be changed at runtime via the Web UI.
+
+    config ORACLE_GEMINI_VOICE
+        string "Gemini Prebuilt Voice Name"
+        default "Charon"
+        help
+            Prebuilt voice for audio responses: Charon, Puck, Kore, Fenrir, Aoede,
+            Zephyr, Leda, Orus. Can also be changed at runtime via the Web UI.
+
+    config ORACLE_SYSTEM_PROMPT
+        string "Default Character System Instruction & Voice Notes"
+        default "You are the mystical New Year's Eve Oracle at a costume party. Speak in character with witty, theatrical, playful prophecies for the coming year. Keep answers concise (2 to 4 sentences) and punchy for spoken conversation."
+        help
+            Default character prompt and voice direction sent to Gemini Live API.
+            Can be edited live at any time from the Web UI (persisted in NVS).
+
+    config ORACLE_RGB_LED_GPIO
+        int "Onboard WS2812 RGB LED GPIO"
+        default 48
+        range 0 48
+        help
+            GPIO connected to the onboard addressable WS2812 RGB LED.
+            ESP32-S3-WROOM-1 N16R8 dev boards (e.g., YD-ESP32-S3 / DevKitC-1)
+            typically use GPIO 48 (some pinout diagrams list GPIO 47).
+
+    config ORACLE_MIC_CHANNEL_LEFT
+        bool "INMP441 Microphone on Left Channel (L/R tied to GND)"
+        default y
+        help
+            Enable if the INMP441 L/R pin is tied to GND (Left channel).
+            Disable if L/R is tied to 3.3V (Right channel).
+
+    config ORACLE_MIC_GAIN_SHIFT
+        int "Microphone 32-to-16 bit right shift (gain control)"
+        default 12
+        range 8 16
+        help
+            INMP441 outputs 24-bit signed audio left-aligned in 32-bit frames.
+            16 = unity (0 dB), 14 = +12 dB (4x), 12 = +24 dB (16x), 10 = +36 dB (64x).
+            Samples are clamped to int16_t to prevent overflow wrap-around.
+
+    config ORACLE_SPEAKER_VOLUME_PCT
+        int "Speaker Playback Volume (%)"
+        default 50
+        range 0 100
+        help
+            Software volume scaling percentage for NS4168 playback.
+
+    config ORACLE_MAX_RECORD_SECONDS
+        int "Maximum Recording Duration (seconds)"
+        default 30
+        range 1 120
+        help
+            Maximum recording length buffered in PSRAM (at 16 kHz, 16-bit mono = 32 KB/s).
+
+    config ORACLE_BATTERY_DIVIDER_MILLI
+        int "Battery voltage divider ratio (x1000)"
+        default 2000
+        range 1000 5000
+        help
+            Voltage divider multiplier times 1000: (R1 + R2) / R2 * 1000.
+            For two equal 100 kOhm resistors, this is 2000 (2.000x).
+            Adjust slightly if needed to match a multimeter reading.
+
+endmenu

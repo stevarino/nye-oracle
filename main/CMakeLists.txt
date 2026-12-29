@@ -1,0 +1,33 @@
+idf_component_register(
+    SRCS
+        "main.cpp"
+        "log_buffer.cpp"
+        "config_store.cpp"
+        "character_store.cpp"
+        "wifi_store.cpp"
+        "captive_portal.cpp"
+        "wifi_manager.cpp"
+        "web_server.cpp"
+        "rgb_led.cpp"
+        "button.cpp"
+        "battery_monitor.cpp"
+        "audio_io.cpp"
+        "ws_client.cpp"
+        "gemini_live.cpp"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        esp-tls
+        esp_adc
+        esp_driver_gpio
+        esp_driver_i2s
+        esp_driver_rmt
+        esp_http_client
+        esp_http_server
+        esp_netif
+        esp_psram
+        esp_timer
+        esp_wifi
+        mbedtls
+        nvs_flash
+)
