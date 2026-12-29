@@ -358,20 +358,26 @@ void Apa106Animator::render_frame(uint32_t frame, LedMode mode, size_t count,
         }
 
         case LedMode::kRecording: {
-            // Listening mode: bright red throb
-            const float throb = 0.30f + 0.70f * (0.5f + 0.5f * std::sin(t * 8.0f));
-            const uint8_t r = scale_u8(static_cast<uint8_t>(255.0f * throb), brightness_pct);
-            if (count > 0) strip_.fill(r, 0, 0);
-            out_onboard_r = static_cast<uint8_t>(96.0f * throb);
+            // Listening mode: mid-intensity white throb
+            const float throb = 0.25f + 0.35f * (0.5f + 0.5f * std::sin(t * 7.0f));
+            const uint8_t v = scale_u8(static_cast<uint8_t>(255.0f * throb), brightness_pct);
+            if (count > 0) strip_.fill(v, v, v);
+            const uint8_t ob = static_cast<uint8_t>(55.0f * throb);
+            out_onboard_r = ob;
+            out_onboard_g = ob;
+            out_onboard_b = ob;
             break;
         }
 
         case LedMode::kThinking: {
-            // Waiting mode: faint red throb
-            const float throb = 0.06f + 0.16f * (0.5f + 0.5f * std::sin(t * 4.2f));
-            const uint8_t r = scale_u8(static_cast<uint8_t>(255.0f * throb), brightness_pct);
-            if (count > 0) strip_.fill(r, 0, 0);
-            out_onboard_r = static_cast<uint8_t>(64.0f * throb);
+            // Waiting mode: low-intensity white throb
+            const float throb = 0.05f + 0.13f * (0.5f + 0.5f * std::sin(t * 4.0f));
+            const uint8_t v = scale_u8(static_cast<uint8_t>(255.0f * throb), brightness_pct);
+            if (count > 0) strip_.fill(v, v, v);
+            const uint8_t ob = static_cast<uint8_t>(45.0f * throb);
+            out_onboard_r = ob;
+            out_onboard_g = ob;
+            out_onboard_b = ob;
             break;
         }
 

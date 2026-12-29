@@ -81,8 +81,8 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 
 - **Disconnected / Standby**: Both LEDs **off** whenever the Gemini Live connection is not active (including after the 120 s idle timeout or network drop).
 - **Idle (Connected to Gemini)**: External APA106 chain runs a subtle slow indigo-to-gold ambient breathing shimmer (toggleable in Quick Settings) **only while connected to Gemini**; turns off automatically if the connection drops. Maintains the Gemini Live WebSocket in the background, samples battery voltage every ~2 s away from speaker/mic peak loads (red pulse every ~10 s if battery ≤ 15%), and serves the Web UI.
-- **Listening (Button pressed)**: Both LEDs **throb bright red** immediately. 16 kHz PCM capture into PSRAM starts with zero wait for the network; if Gemini is disconnected, a background task reconnects in parallel on Core 0 and catches up buffered audio in 256 ms chunks once ready.
-- **Waiting (Button released)**: Both LEDs **throb faint red** while buffered audio catches up and the first audio chunk arrives from Gemini.
+- **Listening (Button pressed)**: Both LEDs **throb mid-intensity white** immediately. 16 kHz PCM capture into PSRAM starts with zero wait for the network; if Gemini is disconnected, a background task reconnects in parallel on Core 0 and catches up buffered audio in 256 ms chunks once ready.
+- **Waiting (Button released)**: Both LEDs **throb low-intensity white** while buffered audio catches up and the first audio chunk arrives from Gemini.
 - **Responding**: Both LEDs shimmer/pulse in the active character's configured **Responding LED Color** (chosen per character from 16 basic colors in `/characters`) as streamed 24 kHz PCM plays through the Core 1 jitter buffer. Pressing the button during playback aborts early.
 - **Error**: Brief **Red** alert blink on audio/network failure.
 - **Loopback fallback**: If no Gemini API key is configured (or Loopback mode is enabled on `/`), releasing the button replays the recorded audio locally over the speaker.

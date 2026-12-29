@@ -6,6 +6,8 @@
 
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 
 namespace oracle {
@@ -14,7 +16,8 @@ namespace {
 constexpr const char* kTag = "battery";
 constexpr adc_atten_t kAtten = ADC_ATTEN_DB_12;
 constexpr size_t kSampleCount = 16;
-constexpr float kEmaAlpha = 0.25f;
+constexpr uint32_t kSampleSpacingMs = 2; // 16 * 2 ms = 32 ms window to outlast WiFi TX bursts
+constexpr float kEmaAlpha = 0.06f;       // Slow percentage smoothing (~33 s time constant @ 2 s period)
 
 // Piecewise-linear 1S Li-ion / LiPo discharge curve (1S2P has identical voltage).
 struct CurvePoint {
@@ -133,6 +136,8 @@ BatteryReading BatteryMonitor::sample() {
     size_t valid_count = 0;
     for (size_t i = 0; i < kSampleCount; ++i) {
         int raw = 0;
+        // Dummy read first to settle the SAR ADC sample-and-hold cap through the 50 kOhm divider
+        (void)adc_oneshot_read(adc_handle_, channel_, &raw);
         if (adc_oneshot_read(adc_handle_, channel_, &raw) == ESP_OK) {
             int pin_mv = 0;
             if (calibrated_ && cali_handle_ != nullptr) {
@@ -143,18 +148,23 @@ BatteryReading BatteryMonitor::sample() {
             }
             samples[valid_count++] = pin_mv;
         }
+        if (i + 1 < kSampleCount) {
+            vTaskDelay(pdMS_TO_TICKS(kSampleSpacingMs));
+        }
     }
 
     if (valid_count == 0) {
         return latest();
     }
 
-    // Trimmed mean: sort and drop outer quarters to reject RF / switching spikes.
+    // Upper-middle band (50th-87th percentile): load bursts (WiFi TX / LEDs) only pull
+    // battery voltage down, while dropping the top 12% rejects upward EMI spikes.
     std::sort(samples.begin(), samples.begin() + valid_count);
-    const size_t trim = valid_count / 4;
+    const size_t lo = valid_count / 2;
+    const size_t hi = std::max(lo + 1, valid_count - std::max<size_t>(1, valid_count / 8));
     int64_t sum = 0;
     size_t kept = 0;
-    for (size_t i = trim; i < valid_count - trim; ++i) {
+    for (size_t i = lo; i < hi; ++i) {
         sum += samples[i];
         ++kept;
     }

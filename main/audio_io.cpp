@@ -624,8 +624,13 @@ esp_err_t AudioIO::play_test_tone(uint32_t freq_hz, uint32_t duration_ms, int vo
 
     const size_t total = (static_cast<size_t>(kSpkSampleRateHz) * duration_ms) / 1000;
     constexpr float kTwoPi = 6.28318530717958647692f;
-    const float phase_step = kTwoPi * static_cast<float>(freq_hz) / static_cast<float>(kSpkSampleRateHz);
+    const float w = kTwoPi * static_cast<float>(freq_hz) / static_cast<float>(kSpkSampleRateHz);
+    const float cw = std::cos(w);
+    const float sw = std::sin(w);
     constexpr float kBaseAmp = 8192.0f;
+
+    float re = 1.0f;
+    float im = 0.0f;
 
     int16_t mono_chunk[kTxChunkSamples];
     size_t idx = 0;
@@ -637,14 +642,19 @@ esp_err_t AudioIO::play_test_tone(uint32_t freq_hz, uint32_t duration_ms, int vo
             if ((total - pos) <= kFadeSamples) {
                 env = static_cast<float>(total - pos - 1) / static_cast<float>(kFadeSamples);
             }
-            const float val = std::sin(phase_step * static_cast<float>(pos)) * kBaseAmp * env;
+            const float val = im * kBaseAmp * env;
             mono_chunk[i] = static_cast<int16_t>(
                 std::clamp<int32_t>(static_cast<int32_t>(std::lround(val)), -32768, 32767));
+            const float next_re = re * cw - im * sw;
+            const float next_im = re * sw + im * cw;
+            re = next_re;
+            im = next_im;
         }
         err = write_playback_pcm(mono_chunk, count, volume_pct);
         if (err != ESP_OK) {
             break;
         }
+        vTaskDelay(1);
         idx += count;
     }
 
@@ -662,22 +672,50 @@ esp_err_t AudioIO::play_startup_chime(int volume_pct) {
     }
 
     // Brief 480 ms ascending major-triad bell chime (C5 -> E5 -> G5)
-    struct Note {
+    // Uses recursive damped phasor oscillators (zero sinf/expf in the sample loop).
+    struct NoteCfg {
         float freq_hz;
-        float start_sec;
+        uint32_t start_ms;
         float decay_sec;
         float amp;
     };
-    static constexpr Note kNotes[] = {
-        {523.25f, 0.000f, 0.16f, 0.55f}, // C5
-        {659.25f, 0.095f, 0.17f, 0.60f}, // E5
-        {783.99f, 0.190f, 0.22f, 0.70f}, // G5
+    static constexpr NoteCfg kNoteCfg[3] = {
+        {523.25f, 0,   0.16f, 0.55f}, // C5
+        {659.25f, 95,  0.17f, 0.60f}, // E5
+        {783.99f, 190, 0.22f, 0.70f}, // G5
     };
+    struct Osc {
+        size_t start_sample;
+        float re, im;
+        float dr, di;
+        float re2, im2;
+        float dr2, di2;
+        float amp;
+    };
+
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kFs = static_cast<float>(kSpkSampleRateHz);
+    constexpr size_t kAttackSamples = (kSpkSampleRateHz * 6) / 1000; // 6 ms soft attack
     constexpr uint32_t kDurationMs = 480;
     const size_t total = (static_cast<size_t>(kSpkSampleRateHz) * kDurationMs) / 1000;
-    constexpr float kTwoPi = 6.28318530717958647692f;
-    constexpr float kAttackSec = 0.006f;
     constexpr float kBaseAmp = 9000.0f;
+
+    Osc oscs[3]{};
+    for (int k = 0; k < 3; ++k) {
+        const auto& nc = kNoteCfg[k];
+        const float w = kTwoPi * nc.freq_hz / kFs;
+        const float dec = std::exp(-1.0f / (nc.decay_sec * kFs));
+        oscs[k].start_sample = (static_cast<size_t>(kSpkSampleRateHz) * nc.start_ms) / 1000;
+        oscs[k].re = 1.0f;
+        oscs[k].im = 0.0f;
+        oscs[k].dr = std::cos(w) * dec;
+        oscs[k].di = std::sin(w) * dec;
+        oscs[k].re2 = 1.0f;
+        oscs[k].im2 = 0.0f;
+        oscs[k].dr2 = std::cos(2.0f * w) * dec;
+        oscs[k].di2 = std::sin(2.0f * w) * dec;
+        oscs[k].amp = nc.amp;
+    }
 
     int16_t mono_chunk[kTxChunkSamples];
     size_t idx = 0;
@@ -685,15 +723,22 @@ esp_err_t AudioIO::play_startup_chime(int volume_pct) {
         const size_t count = std::min(kTxChunkSamples, total - idx);
         for (size_t i = 0; i < count; ++i) {
             const size_t pos = idx + i;
-            const float t = static_cast<float>(pos) / static_cast<float>(kSpkSampleRateHz);
             float mix = 0.0f;
-            for (const auto& n : kNotes) {
-                const float dt = t - n.start_sec;
-                if (dt < 0.0f) continue;
-                const float attack = (dt < kAttackSec) ? (dt / kAttackSec) : 1.0f;
-                const float env = attack * std::exp(-dt / n.decay_sec);
-                const float ph = kTwoPi * n.freq_hz * dt;
-                mix += n.amp * env * (std::sin(ph) + 0.18f * std::sin(2.0f * ph));
+            for (auto& o : oscs) {
+                if (pos < o.start_sample) continue;
+                const size_t rel = pos - o.start_sample;
+                const float attack = (rel < kAttackSamples)
+                    ? (static_cast<float>(rel) / static_cast<float>(kAttackSamples))
+                    : 1.0f;
+                mix += o.amp * attack * (o.im + 0.18f * o.im2);
+                const float nre = o.re * o.dr - o.im * o.di;
+                const float nim = o.re * o.di + o.im * o.dr;
+                o.re = nre;
+                o.im = nim;
+                const float nre2 = o.re2 * o.dr2 - o.im2 * o.di2;
+                const float nim2 = o.re2 * o.di2 + o.im2 * o.dr2;
+                o.re2 = nre2;
+                o.im2 = nim2;
             }
             if ((total - pos) <= kFadeSamples) {
                 mix *= static_cast<float>(total - pos - 1) / static_cast<float>(kFadeSamples);
@@ -706,6 +751,7 @@ esp_err_t AudioIO::play_startup_chime(int volume_pct) {
         if (err != ESP_OK) {
             break;
         }
+        vTaskDelay(1);
         idx += count;
     }
 
