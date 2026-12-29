@@ -201,6 +201,7 @@ extern "C" void app_main(void) {
         st.last_peak_amplitude = last_peak.load();
         st.battery_mv = batt.voltage_mv;
         st.battery_pct = batt.percent;
+        st.speaker_volume_pct = cfg.speaker_volume_pct;
         st.free_heap_bytes = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         st.free_psram_bytes = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         return st;
@@ -233,25 +234,29 @@ extern "C" void app_main(void) {
         if (wifi_got_ip_pending.exchange(false)) {
             const std::string ip = wifi.ip_address();
             if (!web_server.is_running()) {
-                ESP_LOGI(kTag, "Web UI ready: http://%s:%d/ (Characters: /characters, WiFi: /wifi)",
+                ESP_LOGI(kTag, "Web UI ready: http://%s:%d/ (Characters: /characters, WiFi: /wifi, Logs: /logs)",
                          ip.c_str(), CONFIG_ORACLE_HTTP_PORT);
                 oracle::WebServer::Callbacks cbs;
                 cbs.get_status = status_provider;
                 cbs.on_test_tone = []() { test_tone_requested.store(true); };
-                cbs.get_wav = []() -> oracle::AudioSnapshot {
-                    if (app_state.load() == AppState::kRecording) {
-                        return {};
-                    }
-                    return {audio.recorded_data(), audio.recorded_samples(),
-                            oracle::AudioIO::kMicSampleRateHz};
-                };
                 cbs.get_config = []() { return config_store.get(); };
                 cbs.set_config = [](const oracle::OracleConfig& next) {
+                    audio.set_stream_volume(next.speaker_volume_pct);
                     esp_err_t err = config_store.update(next, true);
                     if (err == ESP_OK) {
                         session_reset_requested.store(true);
                     }
                     return err;
+                };
+                cbs.set_volume = [](int volume_pct) {
+                    const int clamped = std::clamp(volume_pct, 0, 100);
+                    audio.set_stream_volume(clamped);
+                    auto next = config_store.get();
+                    if (next.speaker_volume_pct == clamped) {
+                        return ESP_OK;
+                    }
+                    next.speaker_volume_pct = clamped;
+                    return config_store.update(next, true);
                 };
                 cbs.on_reset_session = []() {
                     ESP_LOGI(kTag, "Session reset requested via Web UI");

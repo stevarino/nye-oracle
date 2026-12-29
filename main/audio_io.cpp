@@ -355,7 +355,7 @@ esp_err_t AudioIO::start_stream_playback(int volume_pct, uint32_t prebuffer_ms) 
     // Clear any stale semaphore token
     xSemaphoreTake(play_done_sem_, 0);
 
-    stream_volume_pct_ = std::clamp(volume_pct, 0, 100);
+    stream_volume_pct_.store(std::clamp(volume_pct, 0, 100));
     stream_prebuffer_samples_ = std::min<size_t>(
         (static_cast<size_t>(kSpkSampleRateHz) * prebuffer_ms) / 1000,
         play_ring_cap_ / 2);
@@ -373,6 +373,10 @@ esp_err_t AudioIO::start_stream_playback(int volume_pct, uint32_t prebuffer_ms) 
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+void AudioIO::set_stream_volume(int volume_pct) {
+    stream_volume_pct_.store(std::clamp(volume_pct, 0, 100));
 }
 
 esp_err_t AudioIO::push_stream_pcm(const int16_t* mono_24k, size_t sample_count) {
@@ -475,7 +479,7 @@ void AudioIO::run_playback_task() {
                 }
                 started = true;
             }
-            if (write_playback_pcm(local_chunk, popped, stream_volume_pct_) != ESP_OK) {
+            if (write_playback_pcm(local_chunk, popped, stream_volume_pct_.load()) != ESP_OK) {
                 break;
             }
         } else {

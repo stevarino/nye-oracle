@@ -42,6 +42,7 @@ public:
 
     // Decoupled, PSRAM-buffered streaming playback (runs I2S TX on Core 1)
     esp_err_t start_stream_playback(int volume_pct, uint32_t prebuffer_ms = 350);
+    void set_stream_volume(int volume_pct);
     esp_err_t push_stream_pcm(const int16_t* mono_24k, size_t sample_count);
     esp_err_t finish_stream_playback(bool abort_immediately = false,
                                      const std::function<bool()>& should_abort = nullptr);
@@ -99,7 +100,7 @@ private:
     SemaphoreHandle_t play_mutex_ = nullptr;
     SemaphoreHandle_t play_done_sem_ = nullptr;
     TaskHandle_t play_task_ = nullptr;
-    int stream_volume_pct_ = 50;
+    std::atomic<int> stream_volume_pct_{50};
     size_t stream_prebuffer_samples_ = 8400;
     std::atomic<bool> stream_finished_{false};
     std::atomic<bool> stream_abort_{false};

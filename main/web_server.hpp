@@ -37,23 +37,18 @@ struct DeviceStatus {
     int16_t last_peak_amplitude = 0;
     int battery_mv = 0;
     int battery_pct = -1;
+    int speaker_volume_pct = 50;
     uint32_t free_heap_bytes = 0;
     uint32_t free_psram_bytes = 0;
-};
-
-struct AudioSnapshot {
-    const int16_t* samples = nullptr;
-    size_t sample_count = 0;
-    uint32_t sample_rate_hz = 16000;
 };
 
 class WebServer {
 public:
     using StatusProvider = std::function<DeviceStatus()>;
     using TestToneCallback = std::function<void()>;
-    using WavProvider = std::function<AudioSnapshot()>;
     using ConfigGetter = std::function<OracleConfig()>;
     using ConfigSetter = std::function<esp_err_t(const OracleConfig&)>;
+    using VolumeSetter = std::function<esp_err_t(int volume_pct)>;
     using ResetSessionCallback = std::function<void()>;
     using CharactersLister = std::function<std::vector<Character>()>;
     using ActiveCharIdGetter = std::function<std::string()>;
@@ -75,9 +70,9 @@ public:
     struct Callbacks {
         StatusProvider get_status;
         TestToneCallback on_test_tone;
-        WavProvider get_wav;
         ConfigGetter get_config;
         ConfigSetter set_config;
+        VolumeSetter set_volume;
         ResetSessionCallback on_reset_session;
         CharactersLister list_characters;
         ActiveCharIdGetter get_active_character_id;
@@ -112,13 +107,14 @@ private:
     static esp_err_t handle_index(httpd_req_t* req);
     static esp_err_t handle_characters_page(httpd_req_t* req);
     static esp_err_t handle_wifi_page(httpd_req_t* req);
+    static esp_err_t handle_logs_page(httpd_req_t* req);
     static esp_err_t handle_logs(httpd_req_t* req);
     static esp_err_t handle_logs_clear(httpd_req_t* req);
     static esp_err_t handle_status(httpd_req_t* req);
     static esp_err_t handle_test_tone(httpd_req_t* req);
-    static esp_err_t handle_recording_wav(httpd_req_t* req);
     static esp_err_t handle_get_config(httpd_req_t* req);
     static esp_err_t handle_post_config(httpd_req_t* req);
+    static esp_err_t handle_post_volume(httpd_req_t* req);
     static esp_err_t handle_reset_session(httpd_req_t* req);
     static esp_err_t handle_list_characters(httpd_req_t* req);
     static esp_err_t handle_save_character(httpd_req_t* req);

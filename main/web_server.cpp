@@ -57,11 +57,12 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NYE Oracle — Console</title>
+<title>NYE Oracle — Dashboard</title>
 <style>
   :root {
     --bg: #0d1117;
     --panel: #161b22;
+    --card: #0d1117;
     --border: #30363d;
     --text: #e6edf3;
     --muted: #8b949e;
@@ -77,9 +78,9 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
     font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
     background: var(--bg);
     color: var(--text);
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
-    height: 100vh;
   }
   nav {
     background: #010409;
@@ -87,7 +88,7 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
     padding: 8px 16px;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   nav .brand { font-weight: 700; font-size: 0.98rem; letter-spacing: 0.02em; margin-right: 4px; }
@@ -100,14 +101,42 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
   }
   nav a:hover { color: var(--text); background: #21262d; }
   nav a.current { color: var(--text); background: #21262d; border: 1px solid var(--border); font-weight: 600; }
-  .char-quick {
+  .nav-right {
     margin-left: auto;
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.82rem;
-    color: var(--muted);
+    flex-wrap: wrap;
   }
+  .vol-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #161b22;
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text);
+  }
+  .vol-btn {
+    background: transparent;
+    border: none;
+    padding: 0 2px;
+    font-size: 0.92rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .vol-btn:hover { background: transparent; opacity: 0.8; }
+  .vol-widget input[type="range"] {
+    width: 82px;
+    accent-color: var(--blue);
+    cursor: pointer;
+    margin: 0;
+  }
+  .vol-text { min-width: 34px; text-align: right; }
   .batt-widget {
     display: inline-flex;
     align-items: center;
@@ -150,19 +179,40 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
   .batt-widget.mid .batt-fill { background: var(--amber); }
   .batt-widget.low .batt-fill { background: var(--red); }
   .batt-widget.low { border-color: var(--red); color: var(--red); }
-  header {
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
-    padding: 10px 16px;
+
+  .wrap {
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 16px;
     display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel-header {
+    display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
   }
-  .title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0; font-size: 0.98rem; }
   .badge {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     font-weight: 600;
     padding: 3px 9px;
     border-radius: 999px;
@@ -177,44 +227,48 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
   .badge.connecting { background: rgba(210,153,34,0.18); border-color: var(--amber); color: var(--amber); }
   .badge.low        { background: rgba(248,81,73,0.18); border-color: var(--red); color: var(--red); }
   .badge.idle       { background: rgba(139,148,158,0.12); color: var(--text); }
-  .stats {
-    font-size: 0.8rem;
-    color: var(--muted);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  .kv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 7px 14px;
+    font-size: 0.85rem;
+    align-items: center;
   }
-  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .kv .k { color: var(--muted); }
+  .kv .v {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    text-align: right;
+    word-break: break-all;
+  }
+  .kv a { color: var(--blue); text-decoration: none; }
+  .kv a:hover { text-decoration: underline; }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   button, select {
     background: #21262d;
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 5px 10px;
-    font-size: 0.8rem;
+    padding: 6px 11px;
+    font-size: 0.82rem;
     cursor: pointer;
   }
   button:hover { background: #30363d; }
-  button.active { border-color: var(--blue); color: var(--blue); }
   button.primary { background: #238636; border-color: #2ea043; color: #fff; font-weight: 600; }
   button.primary:hover { background: #2ea043; }
 
-  #settings-panel {
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
-    padding: 12px 16px;
-    display: none;
-  }
-  #settings-panel.open { display: block; }
-  .grid {
+  .settings-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: 10px;
-    margin-bottom: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    align-items: end;
   }
   label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: 0.78rem;
+    gap: 5px;
+    font-size: 0.8rem;
     color: var(--muted);
   }
   label.inline {
@@ -222,117 +276,128 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
     align-items: center;
     gap: 8px;
     color: var(--text);
-    padding-top: 18px;
+    padding-bottom: 6px;
   }
   input[type="text"], input[type="password"], input[type="number"] {
     background: #0d1117;
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 6px 8px;
-    font-size: 0.84rem;
+    padding: 7px 9px;
+    font-size: 0.86rem;
     font-family: inherit;
+    width: 100%;
   }
-  .save-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
-  #save-msg { font-size: 0.8rem; color: var(--green); }
-
-  main {
-    flex: 1;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    padding: 10px 16px;
-  }
-  #log-box {
-    flex: 1;
-    margin: 0;
-    padding: 12px;
-    background: #010409;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow-y: auto;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.82rem;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .log-e { color: var(--red); }
-  .log-w { color: var(--amber); }
-  .log-i { color: var(--green); }
-  .log-d { color: var(--muted); }
+  .hint { font-size: 0.78rem; color: var(--muted); margin: 0; }
+  #save-msg { font-size: 0.82rem; color: var(--green); }
 </style>
 </head>
 <body>
 <nav>
   <span class="brand">NYE Oracle</span>
-  <a href="/" class="current">Console</a>
-  <a href="/characters">Character Manager</a>
-  <a href="/wifi">WiFi Manager</a>
-  <div class="char-quick">
-    <span>Active:</span>
-    <select id="quick-char" title="Switch active character"></select>
+  <a href="/" class="current">Dashboard</a>
+  <a href="/characters">Characters</a>
+  <a href="/wifi">WiFi &amp; Tailscale</a>
+  <a href="/logs">Logs</a>
+  <div class="nav-right">
+    <div class="vol-widget" title="Speaker Volume (live)">
+      <button id="vol-mute" type="button" class="vol-btn" title="Mute / Unmute">&#128266;</button>
+      <input id="vol-slider" type="range" min="0" max="100" value="50">
+      <span id="vol-text" class="vol-text">50%</span>
+    </div>
     <div id="batt-widget" class="batt-widget" title="1S2P Battery Level">
       <div class="batt-icon"><div id="batt-fill" class="batt-fill"></div></div>
       <span id="batt-text">--%</span>
     </div>
   </div>
 </nav>
-<header>
-  <div class="title-group">
-    <span id="state-badge" class="badge idle">connecting</span>
-    <span id="gemini-badge" class="badge">gemini: --</span>
-    <span id="ts-badge" class="badge" style="display:none;">ts: --</span>
-  </div>
-  <div class="stats" id="stats">Waiting for status...</div>
-  <div class="controls">
-    <audio id="rec-player" controls style="height:28px;max-width:210px;"></audio>
-    <button id="btn-settings">Device &amp; API Settings</button>
-    <button id="btn-reset">Reset Session</button>
-    <button id="btn-tone">Test Tone</button>
-    <button id="btn-autoscroll" class="active">Auto-scroll: ON</button>
-    <button id="btn-pause">Pause</button>
-    <button id="btn-clear">Clear</button>
-  </div>
-</header>
 
-<section id="settings-panel">
-  <div class="grid">
-    <label>
-      Gemini API Key (leave blank to keep existing)
-      <input id="cfg-key" type="password" placeholder="AIza..." autocomplete="off">
-    </label>
-    <label>
-      Gemini Live Model
-      <input id="cfg-model" type="text" placeholder="gemini-live-1">
-    </label>
-    <label>
-      Speaker Volume (%)
-      <input id="cfg-vol" type="number" min="0" max="100" value="50">
-    </label>
-    <label>
-      Mic Gain Shift (16=0dB, 14=+12dB, 12=+24dB, 10=+36dB)
-      <input id="cfg-shift" type="number" min="8" max="16" value="12">
-    </label>
-    <label class="inline">
-      <input id="cfg-loopback" type="checkbox">
-      Local loopback only (skip Gemini)
-    </label>
-  </div>
-  <div class="save-row">
-    <button id="btn-save" class="primary">Save &amp; Reconnect Gemini</button>
-    <span id="save-msg"></span>
-  </div>
-</section>
-
-<main>
-  <div id="ts-login-banner" style="display:none;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:rgba(210,153,34,0.16);border:1px solid var(--amber);font-size:0.84rem;">
+<div class="wrap">
+  <div id="ts-login-banner" style="display:none;padding:10px 14px;border-radius:8px;background:rgba(210,153,34,0.16);border:1px solid var(--amber);font-size:0.86rem;">
     Tailscale login required: <a id="ts-login-link" href="#" target="_blank" style="color:var(--blue);word-break:break-all;"></a>
   </div>
-  <div id="log-box"></div>
-</main>
+
+  <div class="cards">
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Oracle &amp; Character</h2>
+        <div class="btn-row" style="gap:6px;">
+          <span id="state-badge" class="badge idle">connecting</span>
+          <span id="gemini-badge" class="badge">gemini: --</span>
+        </div>
+      </div>
+      <label>
+        Active Character
+        <select id="quick-char" style="width:100%;" title="Switch active character"></select>
+      </label>
+      <div class="btn-row">
+        <button id="btn-tone">Play Test Tone</button>
+        <button id="btn-reset">Reset Gemini Session</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Network &amp; Tailscale</h2>
+        <span id="ts-badge" class="badge" style="display:none;">ts: --</span>
+      </div>
+      <div class="kv">
+        <span class="k">WiFi SSID</span><span id="st-ssid" class="v">--</span>
+        <span class="k">Upstream</span><span id="st-wifi-detail" class="v">--</span>
+        <span class="k">Local IP</span><span id="st-ip" class="v">--</span>
+        <span class="k">Tailscale</span><span id="st-ts" class="v">disabled</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>System &amp; Power</h2>
+        <span id="st-uptime" class="badge idle">up --</span>
+      </div>
+      <div class="kv">
+        <span class="k">Battery</span><span id="st-batt" class="v">--</span>
+        <span class="k">Voice Turns</span><span id="st-turns" class="v">0</span>
+        <span class="k">Last Mic Peak</span><span id="st-peak" class="v">--</span>
+        <span class="k">Memory</span><span id="st-mem" class="v">--</span>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-header">
+      <h2>Quick Settings</h2>
+      <span class="hint">Speaker volume in the top bar applies live without reconnecting Gemini.</span>
+    </div>
+    <div class="settings-grid">
+      <label>
+        Gemini API Key (leave blank to keep existing)
+        <input id="cfg-key" type="password" placeholder="AIza..." autocomplete="off">
+      </label>
+      <label>
+        Gemini Live Model
+        <input id="cfg-model" type="text" placeholder="gemini-live-1">
+      </label>
+      <label>
+        Speaker Volume (%)
+        <input id="cfg-vol" type="number" min="0" max="100" value="50">
+      </label>
+      <label>
+        Mic Gain Shift (16=0dB, 14=+12dB, 12=+24dB, 10=+36dB)
+        <input id="cfg-shift" type="number" min="8" max="16" value="12">
+      </label>
+      <label class="inline">
+        <input id="cfg-loopback" type="checkbox">
+        Local loopback only (skip Gemini)
+      </label>
+    </div>
+    <div class="btn-row">
+      <button id="btn-save" class="primary">Save &amp; Reconnect Gemini</button>
+      <span id="save-msg"></span>
+    </div>
+  </section>
+</div>
+
 <script>
-  const logBox = document.getElementById('log-box');
   const stateBadge = document.getElementById('state-badge');
   const geminiBadge = document.getElementById('gemini-badge');
   const tsBadge = document.getElementById('ts-badge');
@@ -341,51 +406,28 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
   const battWidget = document.getElementById('batt-widget');
   const battFill = document.getElementById('batt-fill');
   const battText = document.getElementById('batt-text');
-  const statsEl = document.getElementById('stats');
-  const recPlayer = document.getElementById('rec-player');
   const quickChar = document.getElementById('quick-char');
-  const settingsPanel = document.getElementById('settings-panel');
-  const btnSettings = document.getElementById('btn-settings');
   const btnReset = document.getElementById('btn-reset');
   const btnTone = document.getElementById('btn-tone');
-  const btnAuto = document.getElementById('btn-autoscroll');
-  const btnPause = document.getElementById('btn-pause');
-  const btnClear = document.getElementById('btn-clear');
   const btnSave = document.getElementById('btn-save');
   const saveMsg = document.getElementById('save-msg');
 
-  let offset = 0;
-  let paused = false;
-  let autoScroll = true;
-  let partialLine = '';
-  let lastRecCount = 0;
-  const maxLines = 1500;
+  function fmtUptime(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h}h ${m}m ${s}s`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
 
-  btnSettings.onclick = () => {
-    const open = settingsPanel.classList.toggle('open');
-    btnSettings.classList.toggle('active', open);
-    if (open) loadConfig();
-  };
   btnReset.onclick = async () => {
+    saveMsg.textContent = 'Resetting Gemini session...';
     try { await fetch('/api/session/reset', { method: 'POST' }); } catch (_) {}
+    setTimeout(() => { saveMsg.textContent = ''; }, 2500);
   };
   btnTone.onclick = async () => {
     try { await fetch('/api/test-tone', { method: 'POST' }); } catch (_) {}
-  };
-  btnAuto.onclick = () => {
-    autoScroll = !autoScroll;
-    btnAuto.textContent = 'Auto-scroll: ' + (autoScroll ? 'ON' : 'OFF');
-    btnAuto.classList.toggle('active', autoScroll);
-  };
-  btnPause.onclick = () => {
-    paused = !paused;
-    btnPause.textContent = paused ? 'Resume' : 'Pause';
-    btnPause.classList.toggle('active', paused);
-  };
-  btnClear.onclick = async () => {
-    logBox.textContent = '';
-    partialLine = '';
-    try { await fetch('/api/logs/clear', { method: 'POST' }); } catch (_) {}
   };
 
   async function loadQuickCharacters() {
@@ -427,6 +469,7 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
       document.getElementById('cfg-vol').value = c.speaker_volume_pct;
       document.getElementById('cfg-shift').value = c.mic_gain_shift;
       document.getElementById('cfg-loopback').checked = !!c.loopback_only;
+      syncVolumeUi(c.speaker_volume_pct);
     } catch (_) {}
   }
 
@@ -448,11 +491,394 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
       saveMsg.textContent = res.ok ? 'Saved! Reconnecting session...' : 'Save failed';
       if (res.ok) {
         document.getElementById('cfg-key').value = '';
+        syncVolumeUi(payload.speaker_volume_pct);
         setTimeout(() => { saveMsg.textContent = ''; }, 3000);
       }
     } catch (_) {
       saveMsg.textContent = 'Network error';
     }
+  };
+
+  async function pollStatus() {
+    try {
+      const res = await fetch('/api/status', { cache: 'no-store' });
+      if (res.ok) {
+        const s = await res.json();
+        stateBadge.textContent = s.state;
+        stateBadge.className = 'badge ' + s.state;
+        if (s.loopback) {
+          geminiBadge.textContent = 'mode: loopback';
+          geminiBadge.className = 'badge';
+        } else if (s.gemini_connected) {
+          geminiBadge.textContent = 'gemini: live';
+          geminiBadge.className = 'badge recording';
+        } else {
+          geminiBadge.textContent = 'gemini: standby';
+          geminiBadge.className = 'badge connecting';
+        }
+
+        document.getElementById('st-ssid').textContent = s.wifi_ssid || 'disconnected';
+        document.getElementById('st-wifi-detail').textContent = s.wifi_detail || '--';
+        document.getElementById('st-ip').textContent = s.ip || '--';
+
+        const stTs = document.getElementById('st-ts');
+        if (s.ts_enabled) {
+          tsBadge.style.display = 'inline-block';
+          if (s.ts_connected && s.ts_vpn_ip) {
+            tsBadge.textContent = 'ts: connected';
+            tsBadge.className = 'badge recording';
+            stTs.innerHTML = `<a href="http://${s.ts_vpn_ip}/" target="_blank">${s.ts_vpn_ip}</a>`;
+          } else {
+            tsBadge.textContent = 'ts: ' + (s.ts_state || 'connecting');
+            tsBadge.className = 'badge connecting';
+            stTs.textContent = s.ts_state || 'connecting';
+          }
+        } else {
+          tsBadge.style.display = 'none';
+          stTs.textContent = 'disabled';
+        }
+
+        if (s.ts_auth_url) {
+          tsBanner.style.display = 'block';
+          tsLink.href = s.ts_auth_url;
+          tsLink.textContent = s.ts_auth_url;
+        } else {
+          tsBanner.style.display = 'none';
+        }
+
+        const volts = (s.battery_mv / 1000).toFixed(2);
+        if (s.battery_pct >= 0) {
+          battFill.style.width = Math.max(0, Math.min(100, s.battery_pct)) + '%';
+          battText.textContent = `${s.battery_pct}% (${volts}V)`;
+          battWidget.className = 'batt-widget' + (s.battery_pct <= 15 ? ' low' : s.battery_pct <= 35 ? ' mid' : '');
+          document.getElementById('st-batt').textContent = `${s.battery_pct}% (${volts} V)`;
+        } else {
+          battFill.style.width = '0%';
+          battText.textContent = `${volts}V`;
+          battWidget.className = 'batt-widget';
+          document.getElementById('st-batt').textContent = `${volts} V`;
+        }
+
+        document.getElementById('st-uptime').textContent = 'up ' + fmtUptime(s.uptime_sec || 0);
+        document.getElementById('st-turns').textContent = `${s.recordings} (last ${s.last_rec_ms} ms)`;
+        document.getElementById('st-peak').textContent = String(s.last_peak);
+        document.getElementById('st-mem').textContent =
+          `Heap ${Math.round(s.free_heap / 1024)} KB / PSRAM ${Math.round(s.free_psram / 1024)} KB`;
+
+        if (s.active_char_id && quickChar.value !== s.active_char_id) {
+          quickChar.value = s.active_char_id;
+        }
+        if (typeof s.speaker_volume_pct === 'number' && !volDragging) {
+          syncVolumeUi(s.speaker_volume_pct);
+        }
+      }
+    } catch (_) {
+      stateBadge.textContent = 'offline';
+      stateBadge.className = 'badge';
+    }
+    setTimeout(pollStatus, 1500);
+  }
+
+  const volSlider = document.getElementById('vol-slider');
+  const volText = document.getElementById('vol-text');
+  const volMute = document.getElementById('vol-mute');
+  let volDragging = false;
+  let volLastNonZero = 50;
+  let volTimer = null;
+
+  function syncVolumeUi(v) {
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    if (v > 0) volLastNonZero = v;
+    volSlider.value = String(v);
+    volText.textContent = v + '%';
+    volMute.innerHTML = v === 0 ? '&#128263;' : (v <= 50 ? '&#128265;' : '&#128266;');
+    const cfgVol = document.getElementById('cfg-vol');
+    if (cfgVol && document.activeElement !== cfgVol) cfgVol.value = String(v);
+  }
+
+  async function pushVolume(v) {
+    try {
+      await fetch('/api/volume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ volume: v })
+      });
+    } catch (_) {}
+  }
+
+  volSlider.oninput = () => {
+    volDragging = true;
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => pushVolume(v), 120);
+  };
+  volSlider.onchange = () => {
+    clearTimeout(volTimer);
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    pushVolume(v).finally(() => { volDragging = false; });
+  };
+  volMute.onclick = () => {
+    const cur = Number(volSlider.value);
+    const next = cur > 0 ? 0 : (volLastNonZero || 50);
+    syncVolumeUi(next);
+    pushVolume(next);
+  };
+
+  loadQuickCharacters();
+  loadConfig();
+  pollStatus();
+</script>
+</body>
+</html>
+)HTML";
+
+constexpr const char kLogsHtml[] = R"HTML(<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NYE Oracle — Logs</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --green: #3fb950;
+    --blue: #58a6ff;
+    --purple: #bc8cff;
+    --amber: #d29922;
+    --red: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+  nav {
+    background: #010409;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  nav .brand { font-weight: 700; font-size: 0.98rem; letter-spacing: 0.02em; margin-right: 4px; }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.86rem;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+  nav a:hover { color: var(--text); background: #21262d; }
+  nav a.current { color: var(--text); background: #21262d; border: 1px solid var(--border); font-weight: 600; }
+  .nav-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .vol-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #161b22;
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text);
+  }
+  .vol-btn {
+    background: transparent;
+    border: none;
+    padding: 0 2px;
+    font-size: 0.92rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .vol-btn:hover { background: transparent; opacity: 0.8; }
+  .vol-widget input[type="range"] {
+    width: 82px;
+    accent-color: var(--blue);
+    cursor: pointer;
+    margin: 0;
+  }
+  .vol-text { min-width: 34px; text-align: right; }
+  .batt-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #161b22;
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text);
+  }
+  .batt-icon {
+    position: relative;
+    width: 24px;
+    height: 12px;
+    border: 1.5px solid var(--muted);
+    border-radius: 2.5px;
+    padding: 1.5px;
+    display: flex;
+    align-items: center;
+  }
+  .batt-icon::after {
+    content: "";
+    position: absolute;
+    right: -4px;
+    top: 2.5px;
+    width: 2.5px;
+    height: 5px;
+    background: var(--muted);
+    border-radius: 0 1px 1px 0;
+  }
+  .batt-fill { height: 100%; width: 0%; border-radius: 1px; background: var(--green); transition: width 0.3s ease; }
+  .batt-widget.mid .batt-fill { background: var(--amber); }
+  .batt-widget.low .batt-fill { background: var(--red); }
+  .batt-widget.low { border-color: var(--red); color: var(--red); }
+
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    background: #21262d;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .badge.recording  { background: rgba(63,185,80,0.18); border-color: var(--green); color: var(--green); }
+  .badge.thinking   { background: rgba(188,140,255,0.18); border-color: var(--purple); color: var(--purple); }
+  .badge.playing    { background: rgba(88,166,255,0.18); border-color: var(--blue); color: var(--blue); }
+  .badge.connecting { background: rgba(210,153,34,0.18); border-color: var(--amber); color: var(--amber); }
+  .badge.idle       { background: rgba(139,148,158,0.12); color: var(--text); }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button {
+    background: #21262d;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  button:hover { background: #30363d; }
+  button.active { border-color: var(--blue); color: var(--blue); }
+
+  main { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 12px 16px; }
+  #log-box {
+    flex: 1;
+    margin: 0;
+    padding: 12px;
+    background: #010409;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .log-e { color: var(--red); }
+  .log-w { color: var(--amber); }
+  .log-i { color: var(--green); }
+  .log-d { color: var(--muted); }
+</style>
+</head>
+<body>
+<nav>
+  <span class="brand">NYE Oracle</span>
+  <a href="/">Dashboard</a>
+  <a href="/characters">Characters</a>
+  <a href="/wifi">WiFi &amp; Tailscale</a>
+  <a href="/logs" class="current">Logs</a>
+  <div class="nav-right">
+    <div class="vol-widget" title="Speaker Volume (live)">
+      <button id="vol-mute" type="button" class="vol-btn" title="Mute / Unmute">&#128266;</button>
+      <input id="vol-slider" type="range" min="0" max="100" value="50">
+      <span id="vol-text" class="vol-text">50%</span>
+    </div>
+    <div id="batt-widget" class="batt-widget" title="1S2P Battery Level">
+      <div class="batt-icon"><div id="batt-fill" class="batt-fill"></div></div>
+      <span id="batt-text">--%</span>
+    </div>
+  </div>
+</nav>
+<header>
+  <div class="title-group">
+    <span id="state-badge" class="badge idle">connecting</span>
+    <span id="gemini-badge" class="badge">gemini: --</span>
+  </div>
+  <div class="controls">
+    <button id="btn-autoscroll" class="active">Auto-scroll: ON</button>
+    <button id="btn-pause">Pause</button>
+    <button id="btn-clear">Clear</button>
+  </div>
+</header>
+<main>
+  <div id="log-box"></div>
+</main>
+<script>
+  const logBox = document.getElementById('log-box');
+  const stateBadge = document.getElementById('state-badge');
+  const geminiBadge = document.getElementById('gemini-badge');
+  const battWidget = document.getElementById('batt-widget');
+  const battFill = document.getElementById('batt-fill');
+  const battText = document.getElementById('batt-text');
+  const btnAuto = document.getElementById('btn-autoscroll');
+  const btnPause = document.getElementById('btn-pause');
+  const btnClear = document.getElementById('btn-clear');
+
+  let offset = 0;
+  let paused = false;
+  let autoScroll = true;
+  let partialLine = '';
+  const maxLines = 1500;
+
+  btnAuto.onclick = () => {
+    autoScroll = !autoScroll;
+    btnAuto.textContent = 'Auto-scroll: ' + (autoScroll ? 'ON' : 'OFF');
+    btnAuto.classList.toggle('active', autoScroll);
+  };
+  btnPause.onclick = () => {
+    paused = !paused;
+    btnPause.textContent = paused ? 'Resume' : 'Pause';
+    btnPause.classList.toggle('active', paused);
+  };
+  btnClear.onclick = async () => {
+    logBox.textContent = '';
+    partialLine = '';
+    try { await fetch('/api/logs/clear', { method: 'POST' }); } catch (_) {}
   };
 
   function appendLogText(text) {
@@ -495,6 +921,47 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
     setTimeout(pollLogs, 500);
   }
 
+  const volSlider = document.getElementById('vol-slider');
+  const volText = document.getElementById('vol-text');
+  const volMute = document.getElementById('vol-mute');
+  let volDragging = false;
+  let volLastNonZero = 50;
+  let volTimer = null;
+  function syncVolumeUi(v) {
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    if (v > 0) volLastNonZero = v;
+    volSlider.value = String(v);
+    volText.textContent = v + '%';
+    volMute.innerHTML = v === 0 ? '&#128263;' : (v <= 50 ? '&#128265;' : '&#128266;');
+  }
+  async function pushVolume(v) {
+    try {
+      await fetch('/api/volume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ volume: v })
+      });
+    } catch (_) {}
+  }
+  volSlider.oninput = () => {
+    volDragging = true;
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => pushVolume(v), 120);
+  };
+  volSlider.onchange = () => {
+    clearTimeout(volTimer);
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    pushVolume(v).finally(() => { volDragging = false; });
+  };
+  volMute.onclick = () => {
+    const next = Number(volSlider.value) > 0 ? 0 : (volLastNonZero || 50);
+    syncVolumeUi(next);
+    pushVolume(next);
+  };
+
   async function pollStatus() {
     try {
       const res = await fetch('/api/status', { cache: 'no-store' });
@@ -512,56 +979,27 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
           geminiBadge.textContent = 'gemini: standby';
           geminiBadge.className = 'badge connecting';
         }
-        if (s.ts_enabled) {
-          tsBadge.style.display = 'inline-block';
-          if (s.ts_connected && s.ts_vpn_ip) {
-            tsBadge.textContent = 'ts: ' + s.ts_vpn_ip;
-            tsBadge.className = 'badge recording';
-          } else {
-            tsBadge.textContent = 'ts: ' + (s.ts_state || 'connecting');
-            tsBadge.className = 'badge connecting';
-          }
-        } else {
-          tsBadge.style.display = 'none';
-        }
-        if (s.ts_auth_url) {
-          tsBanner.style.display = 'block';
-          tsLink.href = s.ts_auth_url;
-          tsLink.textContent = s.ts_auth_url;
-        } else {
-          tsBanner.style.display = 'none';
-        }
+        const volts = (s.battery_mv / 1000).toFixed(2);
         if (s.battery_pct >= 0) {
-          const volts = (s.battery_mv / 1000).toFixed(2);
           battFill.style.width = Math.max(0, Math.min(100, s.battery_pct)) + '%';
           battText.textContent = `${s.battery_pct}% (${volts}V)`;
           battWidget.className = 'batt-widget' + (s.battery_pct <= 15 ? ' low' : s.battery_pct <= 35 ? ' mid' : '');
         } else {
           battFill.style.width = '0%';
-          battText.textContent = `${(s.battery_mv / 1000).toFixed(2)}V`;
+          battText.textContent = `${volts}V`;
           battWidget.className = 'batt-widget';
         }
-        if (s.active_char_id && quickChar.value !== s.active_char_id) {
-          quickChar.value = s.active_char_id;
-        }
-        const heapKb = Math.round(s.free_heap / 1024);
-        const psramKb = Math.round(s.free_psram / 1024);
-        statsEl.textContent =
-          `WiFi: ${s.wifi_ssid || 'n/a'} (${s.wifi_detail || 'n/a'}, ${s.ip || 'n/a'}) | Up: ${s.uptime_sec}s | Turns: ${s.recordings} ` +
-          `(last ${s.last_rec_ms}ms, peak ${s.last_peak}) | Heap: ${heapKb}KB | PSRAM: ${psramKb}KB`;
-        if (s.recordings > lastRecCount && s.state === 'idle') {
-          lastRecCount = s.recordings;
-          recPlayer.src = '/api/recording.wav?t=' + Date.now();
+        if (typeof s.speaker_volume_pct === 'number' && !volDragging) {
+          syncVolumeUi(s.speaker_volume_pct);
         }
       }
     } catch (_) {
       stateBadge.textContent = 'offline';
       stateBadge.className = 'badge';
     }
-    setTimeout(pollStatus, 1000);
+    setTimeout(pollStatus, 2000);
   }
 
-  loadQuickCharacters();
   pollLogs();
   pollStatus();
 </script>
@@ -604,6 +1042,7 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
     display: flex;
     align-items: center;
     gap: 16px;
+    flex-wrap: wrap;
   }
   nav .brand { font-weight: 700; font-size: 0.98rem; letter-spacing: 0.02em; margin-right: 4px; }
   nav a {
@@ -615,8 +1054,43 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
   }
   nav a:hover { color: var(--text); background: #21262d; }
   nav a.current { color: var(--text); background: #21262d; border: 1px solid var(--border); font-weight: 600; }
-  .batt-widget {
+  .nav-right {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .vol-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #161b22;
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text);
+  }
+  .vol-btn {
+    background: transparent;
+    border: none;
+    padding: 0 2px;
+    font-size: 0.92rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .vol-btn:hover { background: transparent; opacity: 0.8; }
+  .vol-widget input[type="range"] {
+    width: 82px;
+    accent-color: var(--blue);
+    cursor: pointer;
+    margin: 0;
+  }
+  .vol-text { min-width: 34px; text-align: right; }
+  .batt-widget {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -789,12 +1263,20 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
 <body>
 <nav>
   <span class="brand">NYE Oracle</span>
-  <a href="/">Console</a>
-  <a href="/characters" class="current">Character Manager</a>
-  <a href="/wifi">WiFi Manager</a>
-  <div id="batt-widget" class="batt-widget" title="1S2P Battery Level">
-    <div class="batt-icon"><div id="batt-fill" class="batt-fill"></div></div>
-    <span id="batt-text">--%</span>
+  <a href="/">Dashboard</a>
+  <a href="/characters" class="current">Characters</a>
+  <a href="/wifi">WiFi &amp; Tailscale</a>
+  <a href="/logs">Logs</a>
+  <div class="nav-right">
+    <div class="vol-widget" title="Speaker Volume (live)">
+      <button id="vol-mute" type="button" class="vol-btn" title="Mute / Unmute">&#128266;</button>
+      <input id="vol-slider" type="range" min="0" max="100" value="50">
+      <span id="vol-text" class="vol-text">50%</span>
+    </div>
+    <div id="batt-widget" class="batt-widget" title="1S2P Battery Level">
+      <div class="batt-icon"><div id="batt-fill" class="batt-fill"></div></div>
+      <span id="batt-text">--%</span>
+    </div>
   </div>
 </nav>
 
@@ -1067,6 +1549,47 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
   btnSave.onclick = () => saveCharacter(false);
   btnDelete.onclick = () => deleteCharacter();
 
+  const volSlider = document.getElementById('vol-slider');
+  const volText = document.getElementById('vol-text');
+  const volMute = document.getElementById('vol-mute');
+  let volDragging = false;
+  let volLastNonZero = 50;
+  let volTimer = null;
+  function syncVolumeUi(v) {
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    if (v > 0) volLastNonZero = v;
+    volSlider.value = String(v);
+    volText.textContent = v + '%';
+    volMute.innerHTML = v === 0 ? '&#128263;' : (v <= 50 ? '&#128265;' : '&#128266;');
+  }
+  async function pushVolume(v) {
+    try {
+      await fetch('/api/volume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ volume: v })
+      });
+    } catch (_) {}
+  }
+  volSlider.oninput = () => {
+    volDragging = true;
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => pushVolume(v), 120);
+  };
+  volSlider.onchange = () => {
+    clearTimeout(volTimer);
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    pushVolume(v).finally(() => { volDragging = false; });
+  };
+  volMute.onclick = () => {
+    const next = Number(volSlider.value) > 0 ? 0 : (volLastNonZero || 50);
+    syncVolumeUi(next);
+    pushVolume(next);
+  };
+
   async function pollBattery() {
     try {
       const res = await fetch('/api/status', { cache: 'no-store' });
@@ -1083,6 +1606,9 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
         f.style.width = '0%';
         t.textContent = `${(s.battery_mv / 1000).toFixed(2)}V`;
         w.className = 'batt-widget';
+      }
+      if (typeof s.speaker_volume_pct === 'number' && !volDragging) {
+        syncVolumeUi(s.speaker_volume_pct);
       }
     } catch (_) {}
   }
@@ -1143,8 +1669,43 @@ constexpr const char kWifiHtml[] = R"HTML(<!DOCTYPE html>
   }
   nav a:hover { color: var(--text); background: #21262d; }
   nav a.current { color: var(--text); background: #21262d; border: 1px solid var(--border); font-weight: 600; }
-  .batt-widget {
+  .nav-right {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .vol-widget {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #161b22;
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text);
+  }
+  .vol-btn {
+    background: transparent;
+    border: none;
+    padding: 0 2px;
+    font-size: 0.92rem;
+    line-height: 1;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .vol-btn:hover { background: transparent; opacity: 0.8; }
+  .vol-widget input[type="range"] {
+    width: 82px;
+    accent-color: var(--blue);
+    cursor: pointer;
+    margin: 0;
+  }
+  .vol-text { min-width: 34px; text-align: right; }
+  .batt-widget {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1301,12 +1862,20 @@ constexpr const char kWifiHtml[] = R"HTML(<!DOCTYPE html>
 <body>
 <nav>
   <span class="brand">NYE Oracle</span>
-  <a href="/">Console</a>
-  <a href="/characters">Character Manager</a>
-  <a href="/wifi" class="current">WiFi Manager</a>
-  <div id="batt-widget" class="batt-widget" title="1S2P Battery Level">
-    <div class="batt-icon"><div id="batt-fill" class="batt-fill"></div></div>
-    <span id="batt-text">--%</span>
+  <a href="/">Dashboard</a>
+  <a href="/characters">Characters</a>
+  <a href="/wifi" class="current">WiFi &amp; Tailscale</a>
+  <a href="/logs">Logs</a>
+  <div class="nav-right">
+    <div class="vol-widget" title="Speaker Volume (live)">
+      <button id="vol-mute" type="button" class="vol-btn" title="Mute / Unmute">&#128266;</button>
+      <input id="vol-slider" type="range" min="0" max="100" value="50">
+      <span id="vol-text" class="vol-text">50%</span>
+    </div>
+    <div id="batt-widget" class="batt-widget" title="1S2P Battery Level">
+      <div class="batt-icon"><div id="batt-fill" class="batt-fill"></div></div>
+      <span id="batt-text">--%</span>
+    </div>
   </div>
 </nav>
 
@@ -1655,6 +2224,47 @@ constexpr const char kWifiHtml[] = R"HTML(<!DOCTYPE html>
     btnScan.disabled = false;
   };
 
+  const volSlider = document.getElementById('vol-slider');
+  const volText = document.getElementById('vol-text');
+  const volMute = document.getElementById('vol-mute');
+  let volDragging = false;
+  let volLastNonZero = 50;
+  let volTimer = null;
+  function syncVolumeUi(v) {
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    if (v > 0) volLastNonZero = v;
+    volSlider.value = String(v);
+    volText.textContent = v + '%';
+    volMute.innerHTML = v === 0 ? '&#128263;' : (v <= 50 ? '&#128265;' : '&#128266;');
+  }
+  async function pushVolume(v) {
+    try {
+      await fetch('/api/volume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ volume: v })
+      });
+    } catch (_) {}
+  }
+  volSlider.oninput = () => {
+    volDragging = true;
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => pushVolume(v), 120);
+  };
+  volSlider.onchange = () => {
+    clearTimeout(volTimer);
+    const v = Number(volSlider.value);
+    syncVolumeUi(v);
+    pushVolume(v).finally(() => { volDragging = false; });
+  };
+  volMute.onclick = () => {
+    const next = Number(volSlider.value) > 0 ? 0 : (volLastNonZero || 50);
+    syncVolumeUi(next);
+    pushVolume(next);
+  };
+
   async function pollBattery() {
     try {
       const res = await fetch('/api/status', { cache: 'no-store' });
@@ -1671,6 +2281,9 @@ constexpr const char kWifiHtml[] = R"HTML(<!DOCTYPE html>
         f.style.width = '0%';
         t.textContent = `${(s.battery_mv / 1000).toFixed(2)}V`;
         w.className = 'batt-widget';
+      }
+      if (typeof s.speaker_volume_pct === 'number' && !volDragging) {
+        syncVolumeUi(s.speaker_volume_pct);
       }
     } catch (_) {}
   }
@@ -1793,13 +2406,14 @@ esp_err_t WebServer::start(Callbacks&& callbacks) {
         {"/",                        HTTP_GET,  &WebServer::handle_index,              this},
         {"/characters",              HTTP_GET,  &WebServer::handle_characters_page,    this},
         {"/wifi",                    HTTP_GET,  &WebServer::handle_wifi_page,          this},
+        {"/logs",                    HTTP_GET,  &WebServer::handle_logs_page,          this},
         {"/api/logs",                HTTP_GET,  &WebServer::handle_logs,               this},
         {"/api/logs/clear",          HTTP_POST, &WebServer::handle_logs_clear,         this},
         {"/api/status",              HTTP_GET,  &WebServer::handle_status,             this},
         {"/api/test-tone",           HTTP_POST, &WebServer::handle_test_tone,          this},
-        {"/api/recording.wav",       HTTP_GET,  &WebServer::handle_recording_wav,      this},
         {"/api/config",              HTTP_GET,  &WebServer::handle_get_config,         this},
         {"/api/config",              HTTP_POST, &WebServer::handle_post_config,        this},
+        {"/api/volume",              HTTP_POST, &WebServer::handle_post_volume,        this},
         {"/api/session/reset",       HTTP_POST, &WebServer::handle_reset_session,      this},
         {"/api/characters",          HTTP_GET,  &WebServer::handle_list_characters,    this},
         {"/api/characters",          HTTP_POST, &WebServer::handle_save_character,     this},
@@ -1865,6 +2479,12 @@ esp_err_t WebServer::handle_wifi_page(httpd_req_t* req) {
     return httpd_resp_send(req, kWifiHtml, HTTPD_RESP_USE_STRLEN);
 }
 
+esp_err_t WebServer::handle_logs_page(httpd_req_t* req) {
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, kLogsHtml, HTTPD_RESP_USE_STRLEN);
+}
+
 esp_err_t WebServer::handle_logs(httpd_req_t* req) {
     uint64_t since = 0;
     char query[64];
@@ -1925,6 +2545,7 @@ esp_err_t WebServer::handle_status(httpd_req_t* req) {
     json += "\"last_peak\":" + std::to_string(st.last_peak_amplitude) + ",";
     json += "\"battery_mv\":" + std::to_string(st.battery_mv) + ",";
     json += "\"battery_pct\":" + std::to_string(st.battery_pct) + ",";
+    json += "\"speaker_volume_pct\":" + std::to_string(st.speaker_volume_pct) + ",";
     json += "\"free_heap\":" + std::to_string(st.free_heap_bytes) + ",";
     json += "\"free_psram\":" + std::to_string(st.free_psram_bytes) + "}";
 
@@ -1940,63 +2561,6 @@ esp_err_t WebServer::handle_test_tone(httpd_req_t* req) {
     }
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "ok", HTTPD_RESP_USE_STRLEN);
-}
-
-esp_err_t WebServer::handle_recording_wav(httpd_req_t* req) {
-    auto* self = static_cast<WebServer*>(req->user_ctx);
-    AudioSnapshot snap{};
-    if (self != nullptr && self->cb_.get_wav) {
-        snap = self->cb_.get_wav();
-    }
-    if (snap.samples == nullptr || snap.sample_count == 0) {
-        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No recording available");
-        return ESP_OK;
-    }
-
-    const uint32_t data_bytes = static_cast<uint32_t>(snap.sample_count * sizeof(int16_t));
-    const uint32_t riff_size = 36 + data_bytes;
-    const uint32_t byte_rate = snap.sample_rate_hz * sizeof(int16_t);
-    const uint16_t block_align = sizeof(int16_t);
-
-    uint8_t hdr[44]{};
-    std::memcpy(&hdr[0], "RIFF", 4);
-    std::memcpy(&hdr[4], &riff_size, 4);
-    std::memcpy(&hdr[8], "WAVE", 4);
-    std::memcpy(&hdr[12], "fmt ", 4);
-    const uint32_t fmt_size = 16;
-    const uint16_t pcm_fmt = 1;
-    const uint16_t num_ch = 1;
-    const uint16_t bits_per_sample = 16;
-    std::memcpy(&hdr[16], &fmt_size, 4);
-    std::memcpy(&hdr[20], &pcm_fmt, 2);
-    std::memcpy(&hdr[22], &num_ch, 2);
-    std::memcpy(&hdr[24], &snap.sample_rate_hz, 4);
-    std::memcpy(&hdr[28], &byte_rate, 4);
-    std::memcpy(&hdr[32], &block_align, 2);
-    std::memcpy(&hdr[34], &bits_per_sample, 2);
-    std::memcpy(&hdr[36], "data", 4);
-    std::memcpy(&hdr[40], &data_bytes, 4);
-
-    httpd_resp_set_type(req, "audio/wav");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-
-    esp_err_t err = httpd_resp_send_chunk(req, reinterpret_cast<const char*>(hdr), sizeof(hdr));
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    const auto* bytes = reinterpret_cast<const char*>(snap.samples);
-    size_t sent = 0;
-    constexpr size_t kSendChunk = 4096;
-    while (sent < data_bytes) {
-        const size_t n = std::min(kSendChunk, static_cast<size_t>(data_bytes) - sent);
-        err = httpd_resp_send_chunk(req, bytes + sent, static_cast<ssize_t>(n));
-        if (err != ESP_OK) {
-            return err;
-        }
-        sent += n;
-    }
-    return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
 esp_err_t WebServer::handle_get_config(httpd_req_t* req) {
@@ -2064,6 +2628,35 @@ esp_err_t WebServer::handle_post_config(httpd_req_t* req) {
 
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "saved", HTTPD_RESP_USE_STRLEN);
+}
+
+esp_err_t WebServer::handle_post_volume(httpd_req_t* req) {
+    auto* self = static_cast<WebServer*>(req->user_ctx);
+    if (self == nullptr || !self->cb_.set_volume) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Not configured");
+        return ESP_OK;
+    }
+
+    std::string body;
+    if (read_body(req, 256, body) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body");
+        return ESP_OK;
+    }
+
+    int vol = 50;
+    if (!json_extract_int(body, "volume", vol)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing volume");
+        return ESP_OK;
+    }
+
+    esp_err_t err = self->cb_.set_volume(vol);
+    if (err != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update volume");
+        return ESP_OK;
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "ok", HTTPD_RESP_USE_STRLEN);
 }
 
 esp_err_t WebServer::handle_reset_session(httpd_req_t* req) {
