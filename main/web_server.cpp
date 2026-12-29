@@ -1341,19 +1341,49 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
         <input id="f-name" type="text" placeholder="e.g. NYE Oracle, Cosmic Fortune Teller, Pirate Captain">
       </label>
       <label>
-        Voice (pick preset or type any Gemini voice)
-        <input id="f-voice" type="text" list="voice-list" placeholder="Charon">
-        <datalist id="voice-list">
-          <option value="Fola">Fola (Default)</option>
-          <option value="Charon">Charon (Deep / Informative)</option>
-          <option value="Puck">Puck (Upbeat)</option>
-          <option value="Kore">Kore (Firm)</option>
-          <option value="Fenrir">Fenrir (Excitable)</option>
-          <option value="Aoede">Aoede (Breezy)</option>
-          <option value="Zephyr">Zephyr (Bright)</option>
-          <option value="Leda">Leda (Youthful)</option>
-          <option value="Orus">Orus (Warm / Firm)</option>
-        </datalist>
+        Voice
+        <select id="f-voice">
+          <optgroup label="Female — High">
+            <option value="Achernar">Achernar — Soft (F, High)</option>
+            <option value="Laomedeia">Laomedeia — Upbeat (F, High)</option>
+            <option value="Leda">Leda — Youthful (F, High)</option>
+            <option value="Zephyr">Zephyr — Bright (F, High)</option>
+          </optgroup>
+          <optgroup label="Female — Middle">
+            <option value="Aoede">Aoede — Breezy (F, Middle)</option>
+            <option value="Autonoe">Autonoe — Bright (F, Middle)</option>
+            <option value="Callirrhoe">Callirrhoe — Easy-going (F, Middle)</option>
+            <option value="Despina">Despina — Smooth (F, Middle)</option>
+            <option value="Erinome">Erinome — Clear (F, Middle)</option>
+            <option value="Gacrux">Gacrux — Mature (F, Middle)</option>
+            <option value="Kore">Kore — Firm (F, Middle)</option>
+            <option value="Pulcherrima">Pulcherrima — Forward (F, Middle)</option>
+            <option value="Sulafat">Sulafat — Warm (F, Middle)</option>
+            <option value="Vindemiatrix">Vindemiatrix — Gentle (F, Middle)</option>
+          </optgroup>
+          <optgroup label="Male — Middle">
+            <option value="Puck">Puck — Upbeat (M, Middle)</option>
+            <option value="Rasalgethi">Rasalgethi — Informative (M, Middle)</option>
+            <option value="Sadaltager">Sadaltager — Knowledgeable (M, Middle)</option>
+          </optgroup>
+          <optgroup label="Male — Lower-Middle">
+            <option value="Achird">Achird — Friendly (M, Lower-Middle)</option>
+            <option value="Alnilam">Alnilam — Firm (M, Lower-Middle)</option>
+            <option value="Fenrir">Fenrir — Excitable (M, Lower-Middle)</option>
+            <option value="Iapetus">Iapetus — Clear (M, Lower-Middle)</option>
+            <option value="Orus">Orus — Firm (M, Lower-Middle)</option>
+            <option value="Schedar">Schedar — Even (M, Lower-Middle)</option>
+            <option value="Umbriel">Umbriel — Easy-going (M, Lower-Middle)</option>
+            <option value="Zubenelgenubi">Zubenelgenubi — Casual (M, Lower-Middle)</option>
+          </optgroup>
+          <optgroup label="Male — Low">
+            <option value="Algenib">Algenib — Gravelly (M, Low)</option>
+            <option value="Algieba">Algieba — Smooth (M, Low)</option>
+            <option value="Charon">Charon — Informative (M, Low)</option>
+            <option value="Enceladus">Enceladus — Breathy (M, Low)</option>
+            <option value="Sadachbia">Sadachbia — Lively (M, Low)</option>
+          </optgroup>
+        </select>
       </label>
     </div>
 
@@ -1465,6 +1495,21 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
     }
   }
 
+  function setVoiceValue(v) {
+    const val = v || 'Charon';
+    let exists = false;
+    for (const opt of fVoice.options) {
+      if (opt.value === val) { exists = true; break; }
+    }
+    if (!exists) {
+      const custom = document.createElement('option');
+      custom.value = val;
+      custom.textContent = val + ' (Saved)';
+      fVoice.appendChild(custom);
+    }
+    fVoice.value = val;
+  }
+
   function loadIntoEditor(ch) {
     if (!ch) {
       editingId = '';
@@ -1472,7 +1517,7 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
       editorBadge.textContent = 'unsaved';
       editorBadge.className = 'pill';
       fName.value = '';
-      fVoice.value = 'Fola';
+      setVoiceValue('Charon');
       fColor.value = 'blue';
       fContext.value = '';
       fNotes.value = '';
@@ -1484,7 +1529,7 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
       editorBadge.textContent = isAct ? 'ACTIVE' : 'saved';
       editorBadge.className = isAct ? 'pill active' : 'pill';
       fName.value = ch.name || '';
-      fVoice.value = ch.voice || 'Fola';
+      setVoiceValue(ch.voice || 'Charon');
       fColor.value = (ch.response_color && COLOR_HEX[ch.response_color]) ? ch.response_color : 'blue';
       fContext.value = ch.context || '';
       fNotes.value = ch.voice_notes || '';
