@@ -162,16 +162,25 @@ BatteryReading BatteryMonitor::sample() {
     const float batt_mv = (static_cast<float>(avg_pin_mv) *
                            static_cast<float>(CONFIG_ORACLE_BATTERY_DIVIDER_MILLI)) / 1000.0f;
 
-    if (!has_ema_) {
-        smoothed_mv_ = batt_mv;
-        has_ema_ = true;
-    } else {
-        smoothed_mv_ = kEmaAlpha * batt_mv + (1.0f - kEmaAlpha) * smoothed_mv_;
-    }
+    out.voltage_mv = static_cast<int>(std::lround(batt_mv));
 
-    out.voltage_mv = static_cast<int>(std::lround(smoothed_mv_));
-    out.percent = voltage_to_percent_1s(out.voltage_mv);
-    out.valid = (out.percent >= 0);
+    const int raw_pct = voltage_to_percent_1s(out.voltage_mv);
+    if (raw_pct < 0) {
+        has_ema_ = false;
+        out.percent = -1;
+        out.valid = false;
+    } else {
+        if (!has_ema_ || (std::lround(smoothed_pct_) <= 0 && raw_pct > 0)) {
+            // Snap immediately on first reading or when a battery is newly connected
+            // after previously averaging 0%, avoiding false low-battery warnings.
+            smoothed_pct_ = static_cast<float>(raw_pct);
+            has_ema_ = true;
+        } else {
+            smoothed_pct_ = kEmaAlpha * static_cast<float>(raw_pct) + (1.0f - kEmaAlpha) * smoothed_pct_;
+        }
+        out.percent = std::clamp(static_cast<int>(std::lround(smoothed_pct_)), 0, 100);
+        out.valid = true;
+    }
 
     latest_mv_.store(out.voltage_mv);
     latest_pct_.store(out.percent);

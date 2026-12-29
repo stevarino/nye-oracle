@@ -26,7 +26,7 @@ public:
 
     esp_err_t init(gpio_num_t gpio);
 
-    // Samples ADC1 (trimmed mean of 16 reads + EMA smoothing) and updates cached reading.
+    // Samples ADC1 (trimmed mean of 16 reads); reports live voltage and EMA-smoothed percentage.
     BatteryReading sample();
 
     // Thread-safe access to the latest cached reading.
@@ -41,7 +41,7 @@ private:
     bool calibrated_ = false;
     bool initialized_ = false;
 
-    float smoothed_mv_ = 0.0f;
+    float smoothed_pct_ = 0.0f;
     bool has_ema_ = false;
 
     std::atomic<int> latest_mv_{0};
