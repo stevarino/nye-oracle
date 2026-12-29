@@ -21,6 +21,11 @@ inline constexpr gpio_num_t kButton = GPIO_NUM_4;
 // Onboard WS2812 RGB LED (configurable via Kconfig, default GPIO 48)
 inline constexpr gpio_num_t kRgbLed = static_cast<gpio_num_t>(CONFIG_ORACLE_RGB_LED_GPIO);
 
+// External APA106 LED daisy chain (configurable via Kconfig, default GPIO 5; -1 to disable)
+inline constexpr gpio_num_t kApa106Led =
+    (CONFIG_ORACLE_APA106_GPIO >= 0) ? static_cast<gpio_num_t>(CONFIG_ORACLE_APA106_GPIO)
+                                     : GPIO_NUM_NC;
+
 // Battery Voltage Monitor (1S2P via 100k / 100k divider -> ADC1_CH9)
 inline constexpr gpio_num_t kBatteryAdc = GPIO_NUM_10;
 

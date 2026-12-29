@@ -58,6 +58,9 @@ esp_err_t ConfigStore::init() {
     loaded.mic_gain_shift = CONFIG_ORACLE_MIC_GAIN_SHIFT;
     loaded.speaker_volume_pct = CONFIG_ORACLE_SPEAKER_VOLUME_PCT;
     loaded.loopback_only = false;
+    loaded.apa106_count = CONFIG_ORACLE_APA106_COUNT;
+    loaded.apa106_brightness_pct = CONFIG_ORACLE_APA106_BRIGHTNESS_PCT;
+    loaded.apa106_idle_glow = true;
 #if CONFIG_ORACLE_TAILSCALE_ENABLE
     loaded.tailscale_enabled = true;
 #else
@@ -83,9 +86,19 @@ esp_err_t ConfigStore::init() {
         if (nvs_get_i32(handle, "spk_vol", &val) == ESP_OK) {
             loaded.speaker_volume_pct = std::clamp<int>(static_cast<int>(val), 0, 100);
         }
+        if (nvs_get_i32(handle, "apa_cnt", &val) == ESP_OK) {
+            loaded.apa106_count = std::clamp<int>(static_cast<int>(val), 0, 64);
+        }
+        if (nvs_get_i32(handle, "apa_bri", &val) == ESP_OK) {
+            loaded.apa106_brightness_pct = std::clamp<int>(static_cast<int>(val), 0, 100);
+        }
         uint8_t lb = 0;
         if (nvs_get_u8(handle, "loopback", &lb) == ESP_OK) {
             loaded.loopback_only = (lb != 0);
+        }
+        uint8_t apa_idle = 1;
+        if (nvs_get_u8(handle, "apa_idle", &apa_idle) == ESP_OK) {
+            loaded.apa106_idle_glow = (apa_idle != 0);
         }
         uint8_t ts_en = 0;
         if (nvs_get_u8(handle, "ts_en", &ts_en) == ESP_OK) {
@@ -124,6 +137,8 @@ esp_err_t ConfigStore::update(const OracleConfig& next,
     OracleConfig merged = next;
     merged.mic_gain_shift = std::clamp(merged.mic_gain_shift, 8, 16);
     merged.speaker_volume_pct = std::clamp(merged.speaker_volume_pct, 0, 100);
+    merged.apa106_count = std::clamp(merged.apa106_count, 0, 64);
+    merged.apa106_brightness_pct = std::clamp(merged.apa106_brightness_pct, 0, 100);
 
     if (mutex_ != nullptr && xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
         if (keep_existing_key_if_empty && merged.api_key.empty()) {
@@ -160,6 +175,9 @@ esp_err_t ConfigStore::update(const OracleConfig& next,
     nvs_set_str(handle, "prompt", merged.system_prompt.c_str());
     nvs_set_i32(handle, "mic_shift", merged.mic_gain_shift);
     nvs_set_i32(handle, "spk_vol", merged.speaker_volume_pct);
+    nvs_set_i32(handle, "apa_cnt", merged.apa106_count);
+    nvs_set_i32(handle, "apa_bri", merged.apa106_brightness_pct);
+    nvs_set_u8(handle, "apa_idle", merged.apa106_idle_glow ? 1 : 0);
     nvs_set_u8(handle, "loopback", merged.loopback_only ? 1 : 0);
     nvs_set_u8(handle, "ts_en", merged.tailscale_enabled ? 1 : 0);
     nvs_set_str(handle, "ts_host", merged.tailscale_hostname.c_str());

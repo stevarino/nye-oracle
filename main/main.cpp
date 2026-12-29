@@ -118,6 +118,7 @@ extern "C" void app_main(void) {
     static oracle::CharacterStore char_store;
     static oracle::WifiStore wifi_store;
     static oracle::RgbLed led;
+    static oracle::Apa106Animator apa106;
     static oracle::Button button;
     static oracle::BatteryMonitor battery;
     static oracle::AudioIO audio;
@@ -146,9 +147,41 @@ extern "C" void app_main(void) {
     }
     ESP_ERROR_CHECK(wifi_store.init(CONFIG_ORACLE_WIFI_SSID, CONFIG_ORACLE_WIFI_PASSWORD));
 
-    if (led.init(oracle::pins::kRgbLed) != ESP_OK) {
-        ESP_LOGW(kTag, "RGB LED init failed; continuing without LED");
+    if (led.init(oracle::pins::kRgbLed, oracle::LedProtocol::kWs2812, 1) != ESP_OK) {
+        ESP_LOGW(kTag, "RGB LED init failed; continuing without onboard LED");
     }
+    {
+        const auto boot_cfg = config_store.get();
+        if (apa106.init(oracle::pins::kApa106Led,
+                        static_cast<size_t>(boot_cfg.apa106_count),
+                        boot_cfg.apa106_brightness_pct,
+                        boot_cfg.apa106_idle_glow,
+                        led.is_initialized() ? &led : nullptr) != ESP_OK) {
+            ESP_LOGW(kTag, "LED animator init failed; continuing without LED animations");
+        }
+    }
+
+    auto sync_character_color = []() {
+        oracle::Character active;
+        uint8_t r = 0, g = 100, b = 255;
+        if (char_store.get_active(active)) {
+            oracle::resolve_character_color(active.response_color, r, g, b);
+        }
+        apa106.set_response_color(r, g, b);
+    };
+    sync_character_color();
+
+    auto idle_visual_mode = []() -> oracle::LedMode {
+        const bool gemini_ready = !bg_connect.running.load() && gemini.is_connected();
+        return gemini_ready ? oracle::LedMode::kIdle : oracle::LedMode::kOff;
+    };
+
+    auto set_visual_mode = [&](oracle::LedMode mode) {
+        if (mode == oracle::LedMode::kIdle) {
+            mode = idle_visual_mode();
+        }
+        apa106.set_mode(mode);
+    };
 
     ESP_ERROR_CHECK(button.init(oracle::pins::kButton));
     if (battery.init(oracle::pins::kBatteryAdc) != ESP_OK) {
@@ -242,6 +275,9 @@ extern "C" void app_main(void) {
                 cbs.get_config = []() { return config_store.get(); };
                 cbs.set_config = [](const oracle::OracleConfig& next) {
                     audio.set_stream_volume(next.speaker_volume_pct);
+                    apa106.update_settings(static_cast<size_t>(next.apa106_count),
+                                           next.apa106_brightness_pct,
+                                           next.apa106_idle_glow);
                     esp_err_t err = config_store.update(next, true);
                     if (err == ESP_OK) {
                         session_reset_requested.store(true);
@@ -264,25 +300,28 @@ extern "C" void app_main(void) {
                 };
                 cbs.list_characters = []() { return char_store.list(); };
                 cbs.get_active_character_id = []() { return char_store.active_id(); };
-                cbs.save_character = [](const oracle::Character& ch, bool activate, std::string& out_id) {
+                cbs.save_character = [sync_character_color](const oracle::Character& ch, bool activate, std::string& out_id) {
                     const std::string prev_active = char_store.active_id();
                     esp_err_t err = char_store.save(ch, activate, out_id);
                     if (err == ESP_OK && (activate || out_id == prev_active)) {
+                        sync_character_color();
                         session_reset_requested.store(true);
                     }
                     return err;
                 };
-                cbs.activate_character = [](const std::string& id) {
+                cbs.activate_character = [sync_character_color](const std::string& id) {
                     esp_err_t err = char_store.set_active(id);
                     if (err == ESP_OK) {
+                        sync_character_color();
                         session_reset_requested.store(true);
                     }
                     return err;
                 };
-                cbs.delete_character = [](const std::string& id) {
+                cbs.delete_character = [sync_character_color](const std::string& id) {
                     const bool was_active = (id == char_store.active_id());
                     esp_err_t err = char_store.remove(id);
                     if (err == ESP_OK && was_active) {
+                        sync_character_color();
                         session_reset_requested.store(true);
                     }
                     return err;
@@ -358,7 +397,7 @@ extern "C" void app_main(void) {
         if (test_tone_requested.exchange(false)) {
             const auto cfg = config_store.get();
             app_state.store(AppState::kPlaying);
-            led.set_color(0, 0, 48);
+            set_visual_mode(oracle::LedMode::kPlaying);
             ESP_LOGI(kTag, "Playing 440 Hz test tone (1000 ms, vol=%d%%)...",
                      cfg.speaker_volume_pct);
             esp_err_t tone_err = audio.play_test_tone(440, 1000, cfg.speaker_volume_pct);
@@ -367,7 +406,7 @@ extern "C" void app_main(void) {
             } else {
                 ESP_LOGI(kTag, "Test tone complete");
             }
-            led.off();
+            set_visual_mode(oracle::LedMode::kIdle);
             app_state.store(AppState::kIdle);
             continue;
         }
@@ -380,6 +419,9 @@ extern "C" void app_main(void) {
             }
         }
 
+        // Keep idle LED strictly linked to live Gemini connection (on when connected, off when dropped)
+        apa106.set_mode(idle_visual_mode());
+
         // Sample battery voltage every ~2 s while idle (away from speaker/mic peak loads)
         if (++batt_ticks >= 200) {
             batt_ticks = 0;
@@ -389,9 +431,7 @@ extern "C" void app_main(void) {
                     low_batt_warn_ticks = 0;
                     ESP_LOGW(kTag, "Low battery: %d%% (%.2f V)", b.percent,
                              static_cast<double>(b.voltage_mv) / 1000.0);
-                    led.set_color(32, 0, 0);
-                    vTaskDelay(pdMS_TO_TICKS(80));
-                    led.off();
+                    apa106.trigger_low_battery_pulse();
                 }
             } else {
                 low_batt_warn_ticks = 0;
@@ -410,7 +450,7 @@ extern "C" void app_main(void) {
             wifi.is_connected() && !cfg.loopback_only && !cfg.api_key.empty();
 
         app_state.store(AppState::kRecording);
-        led.set_color(0, 64, 0); // Green immediately!
+        set_visual_mode(oracle::LedMode::kRecording); // Bright red throb (listening)
 
         bool turn_started = false;
         bool reconnect_attempted = false;
@@ -428,11 +468,11 @@ extern "C" void app_main(void) {
 
         if (audio.start_recording(cfg.mic_gain_shift) != ESP_OK) {
             ESP_LOGE(kTag, "Failed to start recording");
-            led.set_color(64, 0, 0);
+            set_visual_mode(oracle::LedMode::kError);
             while (button.update()) {
                 vTaskDelay(pdMS_TO_TICKS(10));
             }
-            led.off();
+            set_visual_mode(oracle::LedMode::kIdle);
             app_state.store(AppState::kIdle);
             continue;
         }
@@ -501,14 +541,14 @@ extern "C" void app_main(void) {
 
         if (audio.recorded_samples() == 0) {
             ESP_LOGW(kTag, "Recording too short (0 samples); ignoring");
-            led.off();
+            set_visual_mode(oracle::LedMode::kIdle);
             app_state.store(AppState::kIdle);
             continue;
         }
 
         if (use_gemini) {
             app_state.store(AppState::kThinking);
-            led.set_color(48, 0, 64); // Purple while catching up / waiting for Oracle
+            set_visual_mode(oracle::LedMode::kThinking); // Faint red throb (waiting)
 
             // Wait for any in-flight background reconnect to finish.
             if (bg_connect.running.load()) {
@@ -563,9 +603,9 @@ extern "C" void app_main(void) {
             if (!send_ok || gemini.end_turn() != ESP_OK) {
                 ESP_LOGE(kTag, "Could not deliver recording to Gemini");
                 gemini.disconnect();
-                led.set_color(64, 0, 0);
+                set_visual_mode(oracle::LedMode::kError);
                 vTaskDelay(pdMS_TO_TICKS(400));
-                led.off();
+                set_visual_mode(oracle::LedMode::kIdle);
                 app_state.store(AppState::kIdle);
                 continue;
             }
@@ -581,7 +621,8 @@ extern "C" void app_main(void) {
                     if (!playback_started) {
                         playback_started = true;
                         app_state.store(AppState::kPlaying);
-                        led.set_color(0, 0, 64); // Blue while speaking
+                        sync_character_color();
+                        set_visual_mode(oracle::LedMode::kPlaying); // Active character's response color
                         esp_err_t berr = audio.start_stream_playback(cfg.speaker_volume_pct, 350);
                         if (berr != ESP_OK) return berr;
                     }
@@ -602,7 +643,7 @@ extern "C" void app_main(void) {
 
             if (rx_err != ESP_OK) {
                 ESP_LOGE(kTag, "Gemini response failed (%s)", esp_err_to_name(rx_err));
-                led.set_color(64, 0, 0);
+                set_visual_mode(oracle::LedMode::kError);
                 vTaskDelay(pdMS_TO_TICKS(400));
             } else {
                 const uint32_t reply_ms = static_cast<uint32_t>(
@@ -613,7 +654,7 @@ extern "C" void app_main(void) {
             }
         } else {
             app_state.store(AppState::kPlaying);
-            led.set_color(0, 0, 48);
+            set_visual_mode(oracle::LedMode::kPlaying);
             ESP_LOGI(kTag, "Replaying local recording over speaker...");
             esp_err_t play_err = audio.play_recorded(cfg.speaker_volume_pct);
             if (play_err != ESP_OK) {
@@ -623,7 +664,7 @@ extern "C" void app_main(void) {
             }
         }
 
-        led.off();
+        set_visual_mode(oracle::LedMode::kIdle);
         app_state.store(AppState::kIdle);
     }
 }

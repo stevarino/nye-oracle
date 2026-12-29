@@ -15,10 +15,15 @@ struct Character {
     std::string voice;
     std::string context;
     std::string voice_notes;
+    std::string response_color = "blue";
 
     // Combines name, context, and voice notes into a Gemini systemInstruction.
     std::string build_system_instruction() const;
 };
+
+// Maps one of the 16 basic color IDs (e.g. "blue", "gold", "purple") to RGB.
+// Falls back to blue if unknown or empty.
+void resolve_character_color(const std::string& color_id, uint8_t& r, uint8_t& g, uint8_t& b);
 
 class CharacterStore {
 public:

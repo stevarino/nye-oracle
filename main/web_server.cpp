@@ -385,6 +385,18 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
         Mic Gain Shift (16=0dB, 14=+12dB, 12=+24dB, 10=+36dB)
         <input id="cfg-shift" type="number" min="8" max="16" value="12">
       </label>
+      <label>
+        APA106 LED Count (0 = off, max 64)
+        <input id="cfg-apa-count" type="number" min="0" max="64" value="4">
+      </label>
+      <label>
+        APA106 Brightness (%)
+        <input id="cfg-apa-bri" type="number" min="0" max="100" value="50">
+      </label>
+      <label class="inline">
+        <input id="cfg-apa-idle" type="checkbox" checked>
+        APA106 ambient glow when idle
+      </label>
       <label class="inline">
         <input id="cfg-loopback" type="checkbox">
         Local loopback only (skip Gemini)
@@ -468,6 +480,9 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
       document.getElementById('cfg-model').value = c.model || 'gemini-live-1';
       document.getElementById('cfg-vol').value = c.speaker_volume_pct;
       document.getElementById('cfg-shift').value = c.mic_gain_shift;
+      document.getElementById('cfg-apa-count').value = c.apa106_count ?? 4;
+      document.getElementById('cfg-apa-bri').value = c.apa106_brightness_pct ?? 50;
+      document.getElementById('cfg-apa-idle').checked = c.apa106_idle_glow !== false;
       document.getElementById('cfg-loopback').checked = !!c.loopback_only;
       syncVolumeUi(c.speaker_volume_pct);
     } catch (_) {}
@@ -480,6 +495,9 @@ constexpr const char kIndexHtml[] = R"HTML(<!DOCTYPE html>
       model: document.getElementById('cfg-model').value.trim(),
       speaker_volume_pct: Number(document.getElementById('cfg-vol').value),
       mic_gain_shift: Number(document.getElementById('cfg-shift').value),
+      apa106_count: Number(document.getElementById('cfg-apa-count').value),
+      apa106_brightness_pct: Number(document.getElementById('cfg-apa-bri').value),
+      apa106_idle_glow: document.getElementById('cfg-apa-idle').checked,
       loopback_only: document.getElementById('cfg-loopback').checked
     };
     try {
@@ -1258,6 +1276,28 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
   }
   #toast { font-size: 0.84rem; color: var(--green); }
   #toast.err { color: var(--red); }
+  .color-row { display: flex; flex-direction: column; gap: 6px; }
+  .color-swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .color-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    padding: 0;
+    cursor: pointer;
+    transition: transform 0.1s ease, border-color 0.1s ease;
+  }
+  .color-swatch:hover { transform: scale(1.12); background: unset; }
+  .color-swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px var(--blue); transform: scale(1.12); }
+  .color-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.3);
+    vertical-align: middle;
+    margin-right: 6px;
+  }
 </style>
 </head>
 <body>
@@ -1317,6 +1357,31 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
       </label>
     </div>
 
+    <div class="color-row">
+      <label>
+        Responding LED Color
+        <select id="f-color">
+          <option value="blue">Blue</option>
+          <option value="cyan">Cyan</option>
+          <option value="teal">Teal</option>
+          <option value="green">Green</option>
+          <option value="lime">Lime</option>
+          <option value="yellow">Yellow</option>
+          <option value="gold">Gold</option>
+          <option value="orange">Orange</option>
+          <option value="red">Red</option>
+          <option value="crimson">Crimson</option>
+          <option value="pink">Pink</option>
+          <option value="magenta">Magenta</option>
+          <option value="purple">Purple</option>
+          <option value="indigo">Indigo</option>
+          <option value="white">White</option>
+          <option value="warm_white">Warm White</option>
+        </select>
+      </label>
+      <div id="color-swatches" class="color-swatches"></div>
+    </div>
+
     <label>
       Context (character backstory, personality, party setting, rules)
       <textarea id="f-context" placeholder="Who is this character? What do they know? How should they answer questions?"></textarea>
@@ -1342,6 +1407,8 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
   const editorBadge = document.getElementById('editor-badge');
   const fName = document.getElementById('f-name');
   const fVoice = document.getElementById('f-voice');
+  const fColor = document.getElementById('f-color');
+  const colorSwatchesEl = document.getElementById('color-swatches');
   const fContext = document.getElementById('f-context');
   const fNotes = document.getElementById('f-notes');
   const btnNew = document.getElementById('btn-new');
@@ -1349,6 +1416,42 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
   const btnSave = document.getElementById('btn-save');
   const btnDelete = document.getElementById('btn-delete');
   const toastEl = document.getElementById('toast');
+
+  const BASIC_COLORS = [
+    ['blue', 'Blue', '#0064ff'],
+    ['cyan', 'Cyan', '#00e6ff'],
+    ['teal', 'Teal', '#00b48c'],
+    ['green', 'Green', '#00e632'],
+    ['lime', 'Lime', '#8cff00'],
+    ['yellow', 'Yellow', '#ffdc00'],
+    ['gold', 'Gold', '#ffa500'],
+    ['orange', 'Orange', '#ff5000'],
+    ['red', 'Red', '#ff0f0a'],
+    ['crimson', 'Crimson', '#dc0037'],
+    ['pink', 'Pink', '#ff3ca5'],
+    ['magenta', 'Magenta', '#ff00dc'],
+    ['purple', 'Purple', '#a01eff'],
+    ['indigo', 'Indigo', '#4b00ff'],
+    ['white', 'White', '#ffffff'],
+    ['warm_white', 'Warm White', '#ffc36e']
+  ];
+  const COLOR_HEX = Object.fromEntries(BASIC_COLORS.map(([id, _, hex]) => [id, hex]));
+
+  function renderColorSwatches() {
+    colorSwatchesEl.innerHTML = '';
+    const cur = fColor.value || 'blue';
+    for (const [id, label, hex] of BASIC_COLORS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'color-swatch' + (id === cur ? ' selected' : '');
+      b.style.background = hex;
+      b.title = label;
+      b.onclick = () => { fColor.value = id; renderColorSwatches(); };
+      colorSwatchesEl.appendChild(b);
+    }
+  }
+  fColor.onchange = renderColorSwatches;
+  renderColorSwatches();
 
   let characters = [];
   let activeId = '';
@@ -1370,6 +1473,7 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
       editorBadge.className = 'pill';
       fName.value = '';
       fVoice.value = 'Fola';
+      fColor.value = 'blue';
       fContext.value = '';
       fNotes.value = '';
       btnDelete.style.display = 'none';
@@ -1381,10 +1485,12 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
       editorBadge.className = isAct ? 'pill active' : 'pill';
       fName.value = ch.name || '';
       fVoice.value = ch.voice || 'Fola';
+      fColor.value = (ch.response_color && COLOR_HEX[ch.response_color]) ? ch.response_color : 'blue';
       fContext.value = ch.context || '';
       fNotes.value = ch.voice_notes || '';
       btnDelete.style.display = 'inline-block';
     }
+    renderColorSwatches();
     renderList();
   }
 
@@ -1406,7 +1512,12 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
 
       const nameSpan = document.createElement('span');
       nameSpan.className = 'char-name';
-      nameSpan.textContent = ch.name;
+      const dot = document.createElement('span');
+      dot.className = 'color-dot';
+      dot.style.background = COLOR_HEX[ch.response_color] || '#0064ff';
+      dot.title = 'LED: ' + (ch.response_color || 'blue');
+      nameSpan.appendChild(dot);
+      nameSpan.appendChild(document.createTextNode(ch.name));
       top.appendChild(nameSpan);
 
       const pills = document.createElement('div');
@@ -1480,6 +1591,7 @@ constexpr const char kCharactersHtml[] = R"HTML(<!DOCTYPE html>
       id: editingId,
       name,
       voice: fVoice.value.trim() || 'Fola',
+      response_color: fColor.value || 'blue',
       context: fContext.value,
       voice_notes: fNotes.value,
       activate: !!activate
@@ -2577,6 +2689,9 @@ esp_err_t WebServer::handle_get_config(httpd_req_t* req) {
     json += "\"model\":\"" + codec::json_escape(c.model) + "\",";
     json += "\"mic_gain_shift\":" + std::to_string(c.mic_gain_shift) + ",";
     json += "\"speaker_volume_pct\":" + std::to_string(c.speaker_volume_pct) + ",";
+    json += "\"apa106_count\":" + std::to_string(c.apa106_count) + ",";
+    json += "\"apa106_brightness_pct\":" + std::to_string(c.apa106_brightness_pct) + ",";
+    json += std::string("\"apa106_idle_glow\":") + (c.apa106_idle_glow ? "true" : "false") + ",";
     json += std::string("\"loopback_only\":") + (c.loopback_only ? "true" : "false");
     json += "}";
 
@@ -2615,7 +2730,16 @@ esp_err_t WebServer::handle_post_config(httpd_req_t* req) {
     if (json_extract_int(body, "speaker_volume_pct", iv)) {
         next.speaker_volume_pct = iv;
     }
+    if (json_extract_int(body, "apa106_count", iv)) {
+        next.apa106_count = iv;
+    }
+    if (json_extract_int(body, "apa106_brightness_pct", iv)) {
+        next.apa106_brightness_pct = iv;
+    }
     bool bv = false;
+    if (json_extract_bool(body, "apa106_idle_glow", bv)) {
+        next.apa106_idle_glow = bv;
+    }
     if (json_extract_bool(body, "loopback_only", bv)) {
         next.loopback_only = bv;
     }
@@ -2687,6 +2811,7 @@ esp_err_t WebServer::handle_list_characters(httpd_req_t* req) {
         json += "{\"id\":\"" + codec::json_escape(chars[i].id) + "\",";
         json += "\"name\":\"" + codec::json_escape(chars[i].name) + "\",";
         json += "\"voice\":\"" + codec::json_escape(chars[i].voice) + "\",";
+        json += "\"response_color\":\"" + codec::json_escape(chars[i].response_color) + "\",";
         json += "\"context\":\"" + codec::json_escape(chars[i].context) + "\",";
         json += "\"voice_notes\":\"" + codec::json_escape(chars[i].voice_notes) + "\"}";
     }
@@ -2714,6 +2839,7 @@ esp_err_t WebServer::handle_save_character(httpd_req_t* req) {
     codec::json_extract_string(body, "id", 0, ch.id);
     codec::json_extract_string(body, "name", 0, ch.name);
     codec::json_extract_string(body, "voice", 0, ch.voice);
+    codec::json_extract_string(body, "response_color", 0, ch.response_color);
     codec::json_extract_string(body, "context", 0, ch.context);
     codec::json_extract_string(body, "voice_notes", 0, ch.voice_notes);
 

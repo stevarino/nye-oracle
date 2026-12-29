@@ -66,6 +66,29 @@ menu "NYE Oracle Configuration"
             ESP32-S3-WROOM-1 N16R8 dev boards (e.g., YD-ESP32-S3 / DevKitC-1)
             typically use GPIO 48 (some pinout diagrams list GPIO 47).
 
+    config ORACLE_APA106_GPIO
+        int "External APA106 LED chain GPIO (-1 to disable)"
+        default 5
+        range -1 48
+        help
+            Data output GPIO for an external daisy-chained APA106 RGB LED strip/chain.
+            Runs alongside the onboard WS2812 on a separate RMT TX channel.
+            Avoid GPIOs 1, 2, 4, 10, 21, 33-40, and 48 (used by audio/button/battery/PSRAM/onboard LED).
+
+    config ORACLE_APA106_COUNT
+        int "Default number of APA106 LEDs in chain"
+        default 4
+        range 0 64
+        help
+            Number of daisy-chained APA106 LEDs (0 disables output). Can be adjusted live in the Web UI.
+
+    config ORACLE_APA106_BRIGHTNESS_PCT
+        int "Default APA106 brightness (%)"
+        default 50
+        range 0 100
+        help
+            Overall brightness scaling percentage for the APA106 LED animations. Can be adjusted live in the Web UI.
+
     config ORACLE_MIC_CHANNEL_LEFT
         bool "INMP441 Microphone on Left Channel (L/R tied to GND)"
         default y

@@ -41,13 +41,27 @@ Momentary push button wired between GPIO and `GND`, using the ESP32-S3's interna
 | ----------- | ------------ | ---------------------------------- |
 | BUTTON      | GPIO 4       | Push to Talk                       |
 
-## Status LED
+## Status LEDs
 
-Onboard addressable **WS2812** RGB LED driven via the ESP-IDF RMT TX driver (configurable via `CONFIG_ORACLE_RGB_LED_GPIO`).
+### Onboard WS2812 RGB LED
+
+Onboard addressable **WS2812** RGB LED driven via RMT TX (GRB byte order, ~800 kHz; configurable via `CONFIG_ORACLE_RGB_LED_GPIO`).
 
 | Pin         | ESP32-S3 Pin | Function                           |
 | ----------- | ------------ | ---------------------------------- |
-| RGB LED     | GPIO 48      | Status indicator                   |
+| RGB LED     | GPIO 48      | Onboard status indicator           |
+
+### External APA106 LED Chain
+
+External daisy-chained **APA106** addressable RGB LEDs (5 mm / 8 mm) driven on a second RMT TX channel (RGB byte order, ~585 kHz: 350 ns / 1360 ns timing; configurable via `CONFIG_ORACLE_APA106_GPIO`, `-1` to disable).
+
+| Pin         | ESP32-S3 Pin | Function                                      |
+| ----------- | ------------ | --------------------------------------------- |
+| DIN         | GPIO 5       | APA106 serial data input (chain up to 64 LEDs)|
+| VDD         | 5 V          | LED power supply (use external 5 V for >4 LEDs)|
+| GND         | GND          | Common ground with ESP32-S3                   |
+
+> **Wiring note:** Add a 330 Ω – 470 Ω series resistor on `GPIO 5` → first LED `DIN` (and a 100 µF–470 µF decoupling capacitor across `5 V`/`GND` for longer chains). ESP32-S3 3.3 V logic typically drives APA106 directly on short leads; if you see color glitches on a full 5 V supply, use a 3.3 V → 5 V level shifter (e.g., 74AHCT125) or a series diode dropping the first LED's VDD to ~4.3 V.
 
 ## Battery Monitor
 
@@ -65,11 +79,12 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 
 ## Interaction State Machine & LED Indicators
 
-- **Idle**: RGB LED **off**. Maintains the Gemini Live WebSocket in the background, samples battery voltage every ~2 s away from speaker/mic peak loads (brief red blink every ~10 s if battery ≤ 15%), and serves the Web UI.
-- **Recording (Button pressed)**: RGB LED turns **Green** immediately. 16 kHz PCM capture into PSRAM starts with zero wait for the network; if Gemini is disconnected (e.g., after its 120 s idle timeout), a background task reconnects in parallel on Core 0 and catches up buffered audio in 256 ms chunks once ready.
-- **Thinking (Button released)**: RGB LED turns **Purple** while any remaining buffered audio catches up, `activityEnd` is sent, and the first audio chunk arrives from Gemini.
-- **Playing**: RGB LED turns **Blue** as streamed 24 kHz PCM plays through the Core 1 jitter buffer. Pressing the button during playback aborts early.
-- **Error**: Brief **Red** flash on audio/network failure.
+- **Disconnected / Standby**: Both LEDs **off** whenever the Gemini Live connection is not active (including after the 120 s idle timeout or network drop).
+- **Idle (Connected to Gemini)**: External APA106 chain runs a subtle slow indigo-to-gold ambient breathing shimmer (toggleable in Quick Settings) **only while connected to Gemini**; turns off automatically if the connection drops. Maintains the Gemini Live WebSocket in the background, samples battery voltage every ~2 s away from speaker/mic peak loads (red pulse every ~10 s if battery ≤ 15%), and serves the Web UI.
+- **Listening (Button pressed)**: Both LEDs **throb bright red** immediately. 16 kHz PCM capture into PSRAM starts with zero wait for the network; if Gemini is disconnected, a background task reconnects in parallel on Core 0 and catches up buffered audio in 256 ms chunks once ready.
+- **Waiting (Button released)**: Both LEDs **throb faint red** while buffered audio catches up and the first audio chunk arrives from Gemini.
+- **Responding**: Both LEDs shimmer/pulse in the active character's configured **Responding LED Color** (chosen per character from 16 basic colors in `/characters`) as streamed 24 kHz PCM plays through the Core 1 jitter buffer. Pressing the button during playback aborts early.
+- **Error**: Brief **Red** alert blink on audio/network failure.
 - **Loopback fallback**: If no Gemini API key is configured (or Loopback mode is enabled on `/`), releasing the button replays the recorded audio locally over the speaker.
 
 ## Flash Partition Layout (`partitions.csv`)
@@ -124,7 +139,7 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 
 ## Battery Monitoring (`battery_monitor`)
 
-- Takes 16 ADC samples on `GPIO 10` (`ADC1_CH9`), applies a trimmed mean to reject spikes, converts to millivolts via eFuse curve-fitting calibration (multiplied by 2 for the 100 kΩ / 100 kΩ divider), smooths with an EMA filter, and maps voltage to a 1S Li-ion discharge curve (`3.20 V = 0%` to `4.20 V = 100%`).
+- Takes 16 ADC samples on `GPIO 10` (`ADC1_CH9`), applies a trimmed mean to reject spikes, converts to millivolts via eFuse curve-fitting calibration (multiplied by 2 for the 100 kΩ / 100 kΩ divider) for the live displayed voltage, and applies an EMA filter only to the mapped 1S Li-ion percentage (`3.20 V = 0%` to `4.20 V = 100%`).
 
 ## Web Server & Source Modules
 
@@ -146,6 +161,6 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 | `battery_monitor.{hpp,cpp}` | Calibrated ADC1 1S2P battery voltage & percentage estimator |
 | `web_server.{hpp,cpp}` | Embedded HTTP server, REST APIs, and 4-page Web UI |
 | `log_buffer.{hpp,cpp}` | 32 KB thread-safe ring buffer hooking `esp_log_set_vprintf()` |
-| `rgb_led.{hpp,cpp}` | RMT-based WS2812 RGB LED driver |
+| `rgb_led.{hpp,cpp}` | RMT-based WS2812 + APA106 RGB LED driver & Core 1 animation task (25 FPS, prio 2) |
 | `button.{hpp,cpp}` | Active-low debounced push-to-talk button |
 | `codec_utils.hpp` | Base64 encode/decode and lightweight JSON escape/extract helpers |

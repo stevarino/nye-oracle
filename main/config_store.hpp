@@ -16,6 +16,9 @@ struct OracleConfig {
     int mic_gain_shift = 12;
     int speaker_volume_pct = 50;
     bool loopback_only = false;
+    int apa106_count = 4;
+    int apa106_brightness_pct = 50;
+    bool apa106_idle_glow = true;
     bool tailscale_enabled = false;
     std::string tailscale_hostname;
     std::string tailscale_auth_key;

@@ -18,6 +18,33 @@ std::string key_name(const std::string& id)    { return "n_" + id; }
 std::string key_voice(const std::string& id)   { return "v_" + id; }
 std::string key_context(const std::string& id) { return "c_" + id; }
 std::string key_notes(const std::string& id)   { return "w_" + id; }
+std::string key_color(const std::string& id)   { return "l_" + id; }
+
+struct NamedColor {
+    const char* id;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+constexpr NamedColor kBasicColors[16] = {
+    {"blue",       0,   100, 255},
+    {"cyan",       0,   230, 255},
+    {"teal",       0,   180, 140},
+    {"green",      0,   230, 50},
+    {"lime",       140, 255, 0},
+    {"yellow",     255, 220, 0},
+    {"gold",       255, 165, 0},
+    {"orange",     255, 80,  0},
+    {"red",        255, 15,  10},
+    {"crimson",    220, 0,   55},
+    {"pink",       255, 60,  165},
+    {"magenta",    255, 0,   220},
+    {"purple",     160, 30,  255},
+    {"indigo",     75,  0,   255},
+    {"white",      255, 255, 255},
+    {"warm_white", 255, 195, 110},
+};
 
 void read_nvs_str(nvs_handle_t h, const char* key, std::string& out) {
     out.clear();
@@ -44,6 +71,20 @@ std::string Character::build_system_instruction() const {
         out += "Voice & Delivery Notes:\n" + voice_notes + "\n";
     }
     return out;
+}
+
+void resolve_character_color(const std::string& color_id, uint8_t& r, uint8_t& g, uint8_t& b) {
+    for (const auto& c : kBasicColors) {
+        if (color_id == c.id) {
+            r = c.r;
+            g = c.g;
+            b = c.b;
+            return;
+        }
+    }
+    r = kBasicColors[0].r;
+    g = kBasicColors[0].g;
+    b = kBasicColors[0].b;
 }
 
 CharacterStore::~CharacterStore() {
@@ -148,6 +189,10 @@ void CharacterStore::load_from_nvs_locked() {
         read_nvs_str(h, key_voice(id).c_str(), ch.voice);
         read_nvs_str(h, key_context(id).c_str(), ch.context);
         read_nvs_str(h, key_notes(id).c_str(), ch.voice_notes);
+        read_nvs_str(h, key_color(id).c_str(), ch.response_color);
+        if (ch.response_color.empty()) {
+            ch.response_color = "blue";
+        }
         if (!ch.name.empty()) {
             characters_.push_back(std::move(ch));
         }
@@ -243,6 +288,9 @@ esp_err_t CharacterStore::save(const Character& input, bool activate, std::strin
     if (ch.voice.empty()) {
         ch.voice = "Fola";
     }
+    if (ch.response_color.empty()) {
+        ch.response_color = "blue";
+    }
 
     auto it = std::find_if(characters_.begin(), characters_.end(),
                            [&](const Character& c) { return !ch.id.empty() && c.id == ch.id; });
@@ -268,6 +316,7 @@ esp_err_t CharacterStore::save(const Character& input, bool activate, std::strin
     if (err == ESP_OK) err = nvs_set_str(h, key_voice(ch.id).c_str(), ch.voice.c_str());
     if (err == ESP_OK) err = nvs_set_str(h, key_context(ch.id).c_str(), ch.context.c_str());
     if (err == ESP_OK) err = nvs_set_str(h, key_notes(ch.id).c_str(), ch.voice_notes.c_str());
+    if (err == ESP_OK) err = nvs_set_str(h, key_color(ch.id).c_str(), ch.response_color.c_str());
 
     if (err == ESP_OK) {
         if (is_new) {
@@ -356,6 +405,7 @@ esp_err_t CharacterStore::remove(const std::string& id) {
         nvs_erase_key(h, key_voice(id).c_str());
         nvs_erase_key(h, key_context(id).c_str());
         nvs_erase_key(h, key_notes(id).c_str());
+        nvs_erase_key(h, key_color(id).c_str());
         err = persist_index_locked(raw_h);
         if (err == ESP_OK) err = nvs_commit(h);
         nvs_close(h);
