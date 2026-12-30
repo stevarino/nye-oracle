@@ -1,6 +1,6 @@
 # General
 
-This project is an interactive voice device that uses the Google Gemini Live API to play a character. The hardware consists of an **ESP32-S3-WROOM-1 N16R8** (16 MB Flash, 8 MB Octal PSRAM) paired with an I2S microphone, an I2S speaker amplifier, a push-to-talk button, an onboard RGB status LED, and a resistor-divider battery monitor. The user holds the button to ask a question; 16 kHz PCM audio streams to Gemini along with the active character's context and voice notes, and the 24 kHz PCM audio response streams back in real time over the speaker.
+This project is an interactive voice device that uses the Google Gemini Live API to play a character. The hardware consists of an **ESP32-S3-WROOM-1 N16R8** (16 MB Flash, 8 MB Octal PSRAM) paired with an I2S microphone, a PCM5102A I2S line-out DAC (also compatible with an NS4168 speaker amp), a push-to-talk button, onboard WS2812 + external APA106 status LEDs, and a resistor-divider battery monitor. The user holds the button to ask a question; 16 kHz PCM audio streams to Gemini along with the active character's context and voice notes, and the 24 kHz PCM audio response streams back in real time over the audio output.
 
 ---
 
@@ -23,15 +23,20 @@ This project is an interactive voice device that uses the Google Gemini Live API
 
 > **Wiring note:** `L/R` **must** be tied to `GND` (leaving it floating causes the INMP441 to tri-state `SD` unpredictably, producing choppy/robotic audio). Firmware also enables an internal pull-down on `GPIO 21` (`SD`) to prevent bit-31 MSB glitches when coming out of Hi-Z.
 
-## Speaker
+## Audio Output (PCM5102A I2S DAC)
 
-**NS4168** I2S Speaker/Amp (`I2S_NUM_1` TX, 24 kHz stereo duplicated from mono)
+**PCM5102A** stereo line-out DAC (`I2S_NUM_1` TX, 24 kHz stereo duplicated from mono, 16-bit data in 32-bit slots with 50% duty WS so `BCK = 64 × Fs = 1.536 MHz`, cleanly above the PCM5102A's 1.024 MHz internal PLL minimum; also remains drop-in compatible with an **NS4168** Class-D speaker amp).
 
-| Pin         | ESP32-S3 Pin | Function                           |
-| ----------- | ------------ | ---------------------------------- |
-| BCLK        | GPIO 2       | I2S Bit Clock                      |
-| LRCLK       | GPIO 1       | I2S Word Select (Left/Right Clock) |
-| DIN         | GPIO 38      | I2S Data Output from ESP32         |
+| PCM5102A Pin | ESP32-S3 Pin | Function                                              |
+| ------------ | ------------ | ----------------------------------------------------- |
+| `BCK`        | GPIO 2       | I2S Bit Clock (1.536 MHz)                             |
+| `LCK` / `LRCK` | GPIO 1     | I2S Word Select (24 kHz, 50% duty)                    |
+| `DIN`        | GPIO 38      | I2S Data Output from ESP32                            |
+| `SCK`        | GND          | Tie to `GND` to enable PCM5102A internal PLL          |
+| `VIN`        | 5 V          | Power (GY-PCM5102 onboard 3.3 V regulator)            |
+| `GND`        | GND          | Common ground                                         |
+
+> **Hardware note:** The PCM5102A outputs a stereo line-level signal (`2.1 Vrms` on the 3.5 mm jack) for a powered speaker, AUX-in, or external amplifier—it cannot drive a bare passive speaker directly. On V1328 GY-PCM5102 boards, the rear solder pads (`H1L`/`FLT`, `H2L`/`DEMP`, `H3L`/`XSMT`, `H4L`/`FMT`) typically work unbridged via onboard pull resistors; if silent, bridge `H3L` to `H` (unmute) and `H1L`/`H2L`/`H4L` to `L` (standard Philips I2S).
 
 ## Button
 
@@ -106,8 +111,9 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
   - Discards the first 120 ms after channel enable to avoid INMP441 wake-up transients.
   - Applies `sanitize_inmp411_sample()` bit-31 MSB glitch repair, configurable right-shift gain (`mic_gain_shift` 8–16; `16 = 0 dB`, `14 = +12 dB`, `12 = +24 dB`, `10 = +36 dB`), and a 1st-order floating-point DC blocker (`α = 0.995`).
   - Buffers full utterance in PSRAM so background reconnects never lose speech.
-- **Speaker Playback (`AudioIO`, I2S1 TX)**:
-  - 24 kHz stereo output fed by a dedicated **Core 1** `audio_play` task (**priority 9**) reading from a **512 KB PSRAM ring buffer** (~10.9 s capacity) with a **350 ms pre-buffer** to absorb WiFi/TLS jitter.
+- **Audio Playback (`AudioIO`, I2S1 TX)**:
+  - 24 kHz stereo output (16-bit data in 32-bit slots, `6 × 256` TX DMA frames) fed by a dedicated **Core 1** `audio_play` task (**priority 9**) reading from a **512 KB PSRAM ring buffer** (~10.9 s capacity) with a **900 ms pre-buffer** and **350 ms re-buffer** (with 5 ms soft fade-in on resume) to absorb WiFi/Gemini burst jitter cleanly.
+  - Synthesizes a brief 480 ms C5→E5→G5 ascending bell startup chime (one-shot on initial connection) and a 440 Hz test tone using fast recursive damped phasor oscillators (zero `sinf`/`expf` calls inside the sample loop).
   - Leading zero-only PCM chunks from Gemini are filtered before playback begins.
   - Volume (`0–100%`) is stored in a `std::atomic<int>` so Web UI slider/mute changes apply on the very next 21 ms audio chunk without interrupting speech.
 - **Priority Hierarchy (Coexisting with Tailscale)**:
@@ -135,12 +141,13 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
   - Supports both **interactive login** (blank auth key -> displays a one-click `https://login.tailscale.com/a/...` URL banner; credentials persist in NVS) and **pre-auth keys** (`tskey-auth-...`).
   - Exposes a real lwIP WireGuard `netif`, so `esp_http_server` on `0.0.0.0:80` automatically answers on `http://<100.x.y.z>/` and MagicDNS hostnames.
   - Rebinds automatically on WiFi failover/reconnection.
-  - Tuned in `sdkconfig.defaults` for N16R8 PSRAM headroom: `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`, `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y`, `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16`, `CONFIG_ESP_WIFI_RX_BA_WIN=16`, `CONFIG_LWIP_TCP_WND_DEFAULT=16384`, `CONFIG_ML_MAX_PEERS=32`, `CONFIG_WIREGUARD_MAX_PEERS=32`, and 256 KB PSRAM HTTP/2 & JSON buffers.
+  - Tuned in `sdkconfig.defaults` for N16R8 PSRAM & internal DMA headroom: `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`, `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y`, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048`, `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536`, `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10`, `CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=10`, `CONFIG_ESP_WIFI_RX_BA_WIN=10`, `CONFIG_LWIP_TCP_WND_DEFAULT=16384`, `CONFIG_ML_MAX_PEERS=32`, `CONFIG_WIREGUARD_MAX_PEERS=32`, and 256 KB PSRAM HTTP/2 & JSON buffers.
   - Sets internal MicroLink/WireGuard log tags (`ml_coord`, `wg`, `ml_derp`, etc.) to `ESP_LOG_WARN` so serial and web logs remain clean while high-level status logs under `tailscale`.
 
 ## Battery Monitoring (`battery_monitor`)
 
-- Takes 16 ADC samples on `GPIO 10` (`ADC1_CH9`), applies a trimmed mean to reject spikes, converts to millivolts via eFuse curve-fitting calibration (multiplied by 2 for the 100 kΩ / 100 kΩ divider) for the live displayed voltage, and applies an EMA filter only to the mapped 1S Li-ion percentage (`3.20 V = 0%` to `4.20 V = 100%`).
+- Takes 16 spaced ADC samples on `GPIO 10` (`ADC1_CH9`, `2 ms` apart = 32 ms window with a pre-read settle per sample) to outlast WiFi TX bursts, averages the upper-middle band (50th–87th percentile) to reject both downward load sags and upward EMI spikes, and converts to millivolts via eFuse curve-fitting calibration (multiplied by 2 for the 100 kΩ / 100 kΩ divider) for the live unsmoothed displayed voltage.
+- Maps voltage to a 1S Li-ion discharge curve (`3.20 V = 0%` to `4.20 V = 100%`) and applies a slow EMA (`α = 0.06`) only to the percentage—snapping immediately if a battery is newly connected after previously averaging `0%`.
 
 ## Web Server & Source Modules
 
@@ -161,7 +168,7 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 | `tailscale_manager.{hpp,cpp}` | MicroLink WireGuard/Tailscale lifecycle, SNTP sync, status & login URL tracking |
 | `battery_monitor.{hpp,cpp}` | Calibrated ADC1 1S2P battery voltage & percentage estimator |
 | `web_server.{hpp,cpp}` | Embedded HTTP server, REST APIs, and 4-page Web UI |
-| `log_buffer.{hpp,cpp}` | 32 KB thread-safe ring buffer hooking `esp_log_set_vprintf()` |
+| `log_buffer.{hpp,cpp}` | 32 KB PSRAM thread-safe ring buffer hooking `esp_log_set_vprintf()` (auto-resets on reboot) |
 | `rgb_led.{hpp,cpp}` | RMT-based WS2812 + APA106 RGB LED driver & Core 1 animation task (25 FPS, prio 2) |
 | `button.{hpp,cpp}` | Active-low debounced push-to-talk button |
 | `codec_utils.hpp` | Base64 encode/decode and lightweight JSON escape/extract helpers |
