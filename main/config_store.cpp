@@ -112,9 +112,8 @@ esp_err_t ConfigStore::init() {
         xSemaphoreGive(mutex_);
     }
 
-    ESP_LOGI(kTag, "Config loaded: model='%s', voice='%s', key=%s, mic_shift=%d, vol=%d%%, loopback=%s",
+    ESP_LOGI(kTag, "Config loaded: model='%s', key=%s, mic_shift=%d, vol=%d%%, loopback=%s",
              cfg_.model.c_str(),
-             cfg_.voice.c_str(),
              cfg_.api_key.empty() ? "<unset>" : "<set>",
              cfg_.mic_gain_shift,
              cfg_.speaker_volume_pct,
@@ -186,8 +185,8 @@ esp_err_t ConfigStore::update(const OracleConfig& next,
     nvs_close(handle);
 
     if (err == ESP_OK) {
-        ESP_LOGI(kTag, "Saved config to NVS (model='%s', voice='%s', vol=%d%%, shift=%d, loopback=%s)",
-                 merged.model.c_str(), merged.voice.c_str(),
+        ESP_LOGI(kTag, "Saved config to NVS (model='%s', vol=%d%%, shift=%d, loopback=%s)",
+                 merged.model.c_str(),
                  merged.speaker_volume_pct, merged.mic_gain_shift,
                  merged.loopback_only ? "on" : "off");
     }

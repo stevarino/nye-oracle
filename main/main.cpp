@@ -172,8 +172,10 @@ extern "C" void app_main(void) {
     sync_character_color();
 
     auto idle_visual_mode = []() -> oracle::LedMode {
-        const bool gemini_ready = !bg_connect.running.load() && gemini.is_connected();
-        return gemini_ready ? oracle::LedMode::kIdle : oracle::LedMode::kOff;
+        if (bg_connect.running.load()) {
+            return oracle::LedMode::kConnecting;
+        }
+        return gemini.is_connected() ? oracle::LedMode::kIdle : oracle::LedMode::kOff;
     };
 
     auto set_visual_mode = [&](oracle::LedMode mode) {
@@ -461,12 +463,16 @@ extern "C" void app_main(void) {
 
         // --- Button pressed: start recording IMMEDIATELY (zero wait for network!) ---
         ScopedTaskPriority voice_turn_priority(8);
+        const int64_t press_start_us = esp_timer_get_time();
         const auto cfg = effective_config();
         const bool use_gemini =
             wifi.is_connected() && !cfg.loopback_only && !cfg.api_key.empty();
+        const bool was_connected_on_press = !bg_connect.running.load() && gemini.is_connected();
 
         app_state.store(AppState::kRecording);
-        set_visual_mode(oracle::LedMode::kRecording); // Bright red throb (listening)
+        set_visual_mode(was_connected_on_press || !use_gemini
+                            ? oracle::LedMode::kRecording
+                            : oracle::LedMode::kConnecting);
 
         bool turn_started = false;
         bool reconnect_attempted = false;
@@ -475,10 +481,10 @@ extern "C" void app_main(void) {
         // Kick off background reconnect in parallel if not already connected or connecting.
         if (use_gemini && !bg_connect.running.load() && !gemini.is_connected()) {
             reconnect_attempted = true;
-            ESP_LOGI(kTag, "Button pressed -> recording now while reconnecting Gemini in background");
+            ESP_LOGI(kTag, "Button pressed while disconnected -> reconnecting Gemini in background");
             bg_connect.start(&gemini, cfg);
         } else {
-            ESP_LOGI(kTag, "Button pressed -> recording %s (LED Green)",
+            ESP_LOGI(kTag, "Button pressed -> recording %s",
                      use_gemini ? "& streaming to Gemini" : "(local loopback)");
         }
 
@@ -494,11 +500,25 @@ extern "C" void app_main(void) {
         }
 
         // Capture loop: always records into PSRAM; streams & catches up whenever Gemini is ready.
+        constexpr uint32_t kWakeTapThresholdMs = 500;
+        bool switched_to_recording_led = (was_connected_on_press || !use_gemini);
         while (button.update()) {
             size_t got = 0;
             audio.read_mic_chunk(nullptr, 0, got, cfg.mic_gain_shift);
 
+            const uint32_t held_ms =
+                static_cast<uint32_t>((esp_timer_get_time() - press_start_us) / 1000ULL);
+            if (!switched_to_recording_led && held_ms >= kWakeTapThresholdMs) {
+                switched_to_recording_led = true;
+                set_visual_mode(oracle::LedMode::kRecording);
+            }
+
             if (!use_gemini || bg_connect.running.load()) {
+                continue;
+            }
+
+            // Don't open a Gemini turn during a brief wake-up tap while disconnected.
+            if (!was_connected_on_press && held_ms < kWakeTapThresholdMs) {
                 continue;
             }
 
@@ -541,6 +561,18 @@ extern "C" void app_main(void) {
         }
 
         audio.stop_recording();
+
+        const uint32_t hold_ms =
+            static_cast<uint32_t>((esp_timer_get_time() - press_start_us) / 1000ULL);
+
+        // Brief tap while disconnected from Gemini wakes the connection without sending audio.
+        if (use_gemini && !was_connected_on_press && hold_ms < kWakeTapThresholdMs) {
+            ESP_LOGI(kTag, "Brief tap while disconnected (%lu ms) -> reconnecting Gemini without sending audio",
+                     static_cast<unsigned long>(hold_ms));
+            set_visual_mode(oracle::LedMode::kIdle); // Light red throb while reconnecting, then idle glow
+            app_state.store(AppState::kIdle);
+            continue;
+        }
 
         const auto& st = audio.capture_stats();
         turns_count.fetch_add(1);
@@ -631,15 +663,26 @@ extern "C" void app_main(void) {
             bool playback_started = false;
             bool aborted = false;
             size_t reply_samples = 0;
+            size_t rx_chunks = 0;
+            int64_t last_chunk_us = 0;
+            uint32_t max_gap_ms = 0;
 
             esp_err_t rx_err = gemini.receive_turn(
                 [&](const int16_t* pcm_24k, size_t count) -> esp_err_t {
+                    const int64_t now_us = esp_timer_get_time();
+                    if (last_chunk_us != 0) {
+                        const uint32_t gap_ms = static_cast<uint32_t>((now_us - last_chunk_us) / 1000LL);
+                        if (gap_ms > max_gap_ms) max_gap_ms = gap_ms;
+                    }
+                    last_chunk_us = now_us;
+                    ++rx_chunks;
+
                     if (!playback_started) {
                         playback_started = true;
                         app_state.store(AppState::kPlaying);
                         sync_character_color();
                         set_visual_mode(oracle::LedMode::kPlaying); // Active character's response color
-                        esp_err_t berr = audio.start_stream_playback(cfg.speaker_volume_pct, 350);
+                        esp_err_t berr = audio.start_stream_playback(cfg.speaker_volume_pct, 900);
                         if (berr != ESP_OK) return berr;
                     }
                     return audio.push_stream_pcm(pcm_24k, count);
@@ -664,8 +707,10 @@ extern "C" void app_main(void) {
             } else {
                 const uint32_t reply_ms = static_cast<uint32_t>(
                     (reply_samples * 1000ULL) / oracle::AudioIO::kSpkSampleRateHz);
-                ESP_LOGI(kTag, "Oracle finished speaking (%lu ms audio, underruns=%lu)",
+                ESP_LOGI(kTag, "Oracle finished speaking (%lu ms audio, chunks=%u, max_gap=%lu ms, underruns=%lu)",
                          static_cast<unsigned long>(reply_ms),
+                         static_cast<unsigned>(rx_chunks),
+                         static_cast<unsigned long>(max_gap_ms),
                          static_cast<unsigned long>(audio.stream_underruns()));
             }
         } else {

@@ -79,7 +79,8 @@ The firmware is an **ESP-IDF v6.1.1 (C++)** application targeting `esp32s3`.
 
 ## Interaction State Machine & LED Indicators
 
-- **Disconnected / Standby**: Both LEDs **off** whenever the Gemini Live connection is not active (including after the 120 s idle timeout or network drop).
+- **Disconnected / Standby**: Both LEDs **off** whenever the Gemini Live connection is not active (including after the 120 s idle timeout or network drop). A **brief tap (< 500 ms)** on the button initiates background reconnection without sending audio.
+- **Connecting / Reconnecting**: Both LEDs **throb light red** while establishing the Gemini Live connection, then transition to the idle shimmer once connected.
 - **Idle (Connected to Gemini)**: External APA106 chain runs a subtle slow indigo-to-gold ambient breathing shimmer (toggleable in Quick Settings) **only while connected to Gemini**; turns off automatically if the connection drops. Maintains the Gemini Live WebSocket in the background, samples battery voltage every ~2 s away from speaker/mic peak loads (red pulse every ~10 s if battery ≤ 15%), and serves the Web UI.
 - **Listening (Button pressed)**: Both LEDs **throb mid-intensity white** immediately. 16 kHz PCM capture into PSRAM starts with zero wait for the network; if Gemini is disconnected, a background task reconnects in parallel on Core 0 and catches up buffered audio in 256 ms chunks once ready.
 - **Waiting (Button released)**: Both LEDs **throb low-intensity white** while buffered audio catches up and the first audio chunk arrives from Gemini.

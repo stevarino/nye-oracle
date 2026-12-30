@@ -194,6 +194,11 @@ esp_err_t AudioIO::init_speaker() {
     std_cfg.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(kSpkSampleRateHz);
     std_cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
         I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+    // 32-bit slots + 32-bit WS (50% duty) => BCK = 64 * 24 kHz = 1.536 MHz,
+    // satisfying PCM5102A's >=1.024 MHz internal PLL floor (with SCK tied to GND)
+    // while keeping 16-bit PCM sample buffers and full NS4168 compatibility.
+    std_cfg.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
+    std_cfg.slot_cfg.ws_width = I2S_SLOT_BIT_WIDTH_32BIT;
     std_cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
     std_cfg.gpio_cfg.bclk = pins::kSpkBclk;
     std_cfg.gpio_cfg.ws = pins::kSpkLrclk;
@@ -206,7 +211,7 @@ esp_err_t AudioIO::init_speaker() {
         return err;
     }
 
-    ESP_LOGI(kTag, "NS4168 speaker ready on I2S1 @ %lu Hz (BCLK=%d, LRCLK=%d, DIN=%d)",
+    ESP_LOGI(kTag, "I2S DAC/speaker ready on I2S1 @ %lu Hz (64*Fs BCK=%d, LCK=%d, DIN=%d)",
              static_cast<unsigned long>(kSpkSampleRateHz),
              static_cast<int>(pins::kSpkBclk),
              static_cast<int>(pins::kSpkLrclk),
@@ -454,20 +459,34 @@ void AudioIO::run_playback_task() {
     }
 
     bool started = false;
+    bool rebuffering = false;
+    // If an underrun ever occurs mid-utterance, rebuild a 350 ms cushion before
+    // resuming so one network hiccup doesn't turn into rapid micro-stutters.
+    const size_t rebuffer_target = std::min<size_t>(
+        (static_cast<size_t>(kSpkSampleRateHz) * 350) / 1000,
+        stream_prebuffer_samples_);
     int16_t local_chunk[kTxChunkSamples];
 
     while (!stream_abort_.load()) {
         size_t popped = 0;
         if (xSemaphoreTake(play_mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
-            popped = std::min(kTxChunkSamples, play_ring_count_);
-            if (popped > 0) {
-                const size_t first = std::min(popped, play_ring_cap_ - play_ring_read_);
-                std::memcpy(local_chunk, play_ring_ + play_ring_read_, first * sizeof(int16_t));
-                if (popped > first) {
-                    std::memcpy(local_chunk + first, play_ring_, (popped - first) * sizeof(int16_t));
+            if (rebuffering && !stream_finished_.load() && play_ring_count_ < rebuffer_target) {
+                popped = 0;
+            } else {
+                if (rebuffering && play_ring_count_ > 0) {
+                    rebuffering = false;
+                    playback_samples_written_ = 0; // Soft 5 ms fade-in on resume (no click)
                 }
-                play_ring_read_ = (play_ring_read_ + popped) % play_ring_cap_;
-                play_ring_count_ -= popped;
+                popped = std::min(kTxChunkSamples, play_ring_count_);
+                if (popped > 0) {
+                    const size_t first = std::min(popped, play_ring_cap_ - play_ring_read_);
+                    std::memcpy(local_chunk, play_ring_ + play_ring_read_, first * sizeof(int16_t));
+                    if (popped > first) {
+                        std::memcpy(local_chunk + first, play_ring_, (popped - first) * sizeof(int16_t));
+                    }
+                    play_ring_read_ = (play_ring_read_ + popped) % play_ring_cap_;
+                    play_ring_count_ -= popped;
+                }
             }
             xSemaphoreGive(play_mutex_);
         }
@@ -487,8 +506,11 @@ void AudioIO::run_playback_task() {
                 break;
             }
             if (started) {
+                if (!rebuffering) {
+                    rebuffering = true;
+                }
                 stream_underruns_.fetch_add(1);
-                // Write a short silent frame instead of letting DMA stall awkwardly
+                // Write a short silent frame while re-building jitter cushion
                 std::memset(local_chunk, 0, sizeof(local_chunk));
                 write_playback_pcm(local_chunk, 128, 0);
             } else {

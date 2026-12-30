@@ -347,13 +347,11 @@ void Apa106Animator::render_frame(uint32_t frame, LedMode mode, size_t count,
         }
 
         case LedMode::kConnecting: {
-            // Warm amber breathing pulse
-            const float pulse = 0.25f + 0.75f * (0.5f + 0.5f * std::sin(t * 4.5f));
-            const uint8_t r = scale_u8(static_cast<uint8_t>(255.0f * pulse), brightness_pct);
-            const uint8_t g = scale_u8(static_cast<uint8_t>(140.0f * pulse), brightness_pct);
-            if (count > 0) strip_.fill(r, g, 0);
-            out_onboard_r = static_cast<uint8_t>(48.0f * pulse);
-            out_onboard_g = static_cast<uint8_t>(26.0f * pulse);
+            // Reconnecting to Gemini: light throbbing red
+            const float throb = 0.06f + 0.18f * (0.5f + 0.5f * std::sin(t * 4.5f));
+            const uint8_t r = scale_u8(static_cast<uint8_t>(255.0f * throb), brightness_pct);
+            if (count > 0) strip_.fill(r, 0, 0);
+            out_onboard_r = static_cast<uint8_t>(55.0f * throb);
             break;
         }
 
