@@ -35,7 +35,8 @@ private:
     static int vprintf_hook(const char* fmt, va_list args);
     void append_char_locked(char c);
 
-    char buffer_[kCapacity]{};
+    char* buffer_ = nullptr;
+    size_t capacity_ = 0;
     char scratch_[512]{};
     size_t write_pos_ = 0;
     size_t stored_ = 0;

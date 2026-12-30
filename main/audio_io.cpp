@@ -23,8 +23,8 @@ constexpr size_t kFadeSamples = 120;              // 5 ms fade-in @ 24 kHz
 constexpr size_t kFallbackSeconds = 2;
 constexpr size_t kPlayRingPsramSamples = 262144;  // 512 KB (~10.9 s @ 24 kHz)
 constexpr size_t kPlayRingFallbackSamples = 16384;// 32 KB (~0.68 s @ 24 kHz)
-constexpr size_t kTxDmaDescNum = 8;
-constexpr size_t kTxDmaFrameNum = 512;
+constexpr size_t kTxDmaDescNum = 6;
+constexpr size_t kTxDmaFrameNum = 256;
 constexpr float kDcBlockCoeff = 0.995f;
 } // namespace
 

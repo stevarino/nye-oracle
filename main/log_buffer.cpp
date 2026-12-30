@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "esp_heap_caps.h"
+
 namespace oracle {
 
 LogBuffer& LogBuffer::instance() {
@@ -14,6 +16,16 @@ LogBuffer& LogBuffer::instance() {
 void LogBuffer::install() {
     if (installed_) {
         return;
+    }
+    if (buffer_ == nullptr) {
+        buffer_ = static_cast<char*>(heap_caps_malloc(kCapacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (buffer_ != nullptr) {
+            capacity_ = kCapacity;
+        } else {
+            constexpr size_t kFallback = 4 * 1024;
+            buffer_ = static_cast<char*>(heap_caps_malloc(kFallback, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+            capacity_ = (buffer_ != nullptr) ? kFallback : 0;
+        }
     }
     if (mutex_ == nullptr) {
         mutex_ = xSemaphoreCreateMutex();
@@ -65,9 +77,12 @@ int LogBuffer::vprintf_hook(const char* fmt, va_list args) {
 }
 
 void LogBuffer::append_char_locked(char c) {
+    if (buffer_ == nullptr || capacity_ == 0) {
+        return;
+    }
     buffer_[write_pos_] = c;
-    write_pos_ = (write_pos_ + 1) % kCapacity;
-    if (stored_ < kCapacity) {
+    write_pos_ = (write_pos_ + 1) % capacity_;
+    if (stored_ < capacity_) {
         ++stored_;
     }
     ++total_written_;
@@ -107,11 +122,16 @@ void LogBuffer::read_since(uint64_t since_offset, std::string& out, uint64_t& ou
     out.clear();
     out_next_offset = since_offset;
 
-    if (mutex_ == nullptr) {
+    if (mutex_ == nullptr || buffer_ == nullptr || capacity_ == 0) {
         return;
     }
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) != pdTRUE) {
         return;
+    }
+
+    // Detect device reboot when a browser tab stayed open with a higher offset.
+    if (since_offset > total_written_) {
+        since_offset = 0;
     }
 
     const uint64_t oldest_offset = total_written_ - static_cast<uint64_t>(stored_);
@@ -121,10 +141,10 @@ void LogBuffer::read_since(uint64_t since_offset, std::string& out, uint64_t& ou
     if (start_offset < total_written_) {
         const size_t bytes_to_read = static_cast<size_t>(total_written_ - start_offset);
         const size_t start_pos =
-            (write_pos_ + kCapacity - bytes_to_read) % kCapacity;
+            (write_pos_ + capacity_ - bytes_to_read) % capacity_;
 
         out.reserve(bytes_to_read);
-        const size_t first_chunk = std::min(bytes_to_read, kCapacity - start_pos);
+        const size_t first_chunk = std::min(bytes_to_read, capacity_ - start_pos);
         out.append(&buffer_[start_pos], first_chunk);
         if (bytes_to_read > first_chunk) {
             out.append(&buffer_[0], bytes_to_read - first_chunk);
